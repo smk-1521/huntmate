@@ -1,0 +1,79 @@
+# Thodar
+
+Thodar (தொடர், Tamil for "continue") is a mobile app for job seekers. It shows which applications have gone quiet, helps you follow up, and includes an AI agent that must ask before it changes anything.
+
+It came from a real problem: handling many applications at once and losing track of who still owes a reply.
+
+<p><img src="docs/images/today.png" width="260" alt="Today screen: three follow-ups due, each with its number of quiet days"> <img src="docs/images/approval.png" width="260" alt="Agent screen: a drafted message waiting for Approve or Decline"></p>
+
+## What it does
+
+- **Today:** who needs a follow-up, with the number of silent days. Interviews come before plain applications.
+- **Jobs:** every application with its stage, dates, notes and saved draft.
+- **Agent:** ask "Who hasn't replied in 7 days?" or "Draft a follow-up to Banyan Labs". Lookups run at once. Changes wait for your approval.
+- **Match:** paste a job description to see which named skills you have and which are missing.
+
+It does not apply to jobs or send messages for you. You copy or share the draft yourself.
+
+## Run it
+
+You need Node 22 and the Expo Go app on your phone.
+
+```bash
+npm install
+npm start          # scan the QR code with Expo Go
+npm run check      # type check and tests
+npm run build:web  # static web version in dist/
+```
+
+`docs/SETUP.md` covers the Android app file, GitHub and Vercel.
+
+The app starts in demo mode, which works offline. Demo mode is **not AI**: it follows fixed rules through the same agent loop. To use Claude, add your own Anthropic API key in Settings. Usage is billed to your account.
+
+## How the agent works
+
+```mermaid
+flowchart LR
+  U[You ask] --> M[Model]
+  M -->|words| A[Answer]
+  M -->|tool call| V{Valid input?}
+  V -->|no: error goes back| M
+  V -->|lookup| R[Run now] --> M
+  V -->|change| P[Approval card]
+  P -->|approve: check again, then run| M
+  P -->|decline: tell the model| M
+```
+
+| Decision | Reason |
+|---|---|
+| Tools are marked `read` or `write` in code | The model cannot decide for itself that a change is safe |
+| Input is checked before the card and again on approval | If the job was edited or deleted in between, the change is refused |
+| One zod schema per tool | It checks the input and also tells the model what to send, so they cannot disagree |
+| `Provider` interface | Demo rules, Claude and test scripts all use the same loop |
+| At most 8 model turns between approvals | A confused model cannot loop forever and run up a bill |
+| Unknown dates stay unknown | A guessed date would produce a wrong follow-up |
+
+## Code map
+
+```
+src/domain/   rules with no UI: dates, follow-ups, skill matching, list changes
+src/agent/    loop.ts (the agent), tools.ts (what it can do), providers/ (demo, Claude)
+src/data/     saving, backup and import, sample data
+src/screens/  the app screens
+tests/        unit tests, misbehaving-model tests, and agent scenarios
+```
+
+## Privacy
+
+Data stays on the phone unless you use Claude. Then the chat, your name, your skills and the job records the agent looks up go to Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export.
+
+## Known limits
+
+- The user brings their own API key. A public release should call Claude through a server that holds the key, checks who is calling and limits usage.
+- Skill matching compares names from a fixed list. It does not judge experience.
+- There are no reminders while the app is closed yet.
+- The scenarios run against demo mode, so they test the loop and the tools, not how well Claude chooses.
+
+## Credit
+
+Designed and built with Claude.

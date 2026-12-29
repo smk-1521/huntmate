@@ -1,0 +1,37 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { parseBackup, type AppData } from './backup';
+
+const DATA_KEY = 'thodar.data.v1';
+const API_KEY = 'thodar.anthropic_key';
+
+export type LoadResult = { ok: true; data: AppData | null } | { ok: false; error: string };
+
+export async function loadData(): Promise<LoadResult> {
+  try {
+    const raw = await AsyncStorage.getItem(DATA_KEY);
+    return { ok: true, data: raw ? parseBackup(raw) : null };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// Writes queue up, so an older save can never land after a newer one.
+let queue: Promise<void> = Promise.resolve();
+export function saveData(data: AppData): Promise<void> {
+  const json = JSON.stringify(data);
+  queue = queue.catch(() => undefined).then(() => AsyncStorage.setItem(DATA_KEY, json));
+  return queue;
+}
+
+// Browsers have no secure store, so on web the key lives in memory only and is gone after a refresh.
+let webKey = '';
+export async function loadApiKey(): Promise<string> {
+  return Platform.OS === 'web' ? webKey : ((await SecureStore.getItemAsync(API_KEY)) ?? '');
+}
+export async function saveApiKey(key: string): Promise<void> {
+  if (Platform.OS === 'web') webKey = key;
+  else if (key) await SecureStore.setItemAsync(API_KEY, key);
+  else await SecureStore.deleteItemAsync(API_KEY);
+}
