@@ -4,13 +4,16 @@ import { Platform, Text, View } from 'react-native';
 import { errorText, plural } from '../components/format';
 import { Button, ConfirmButton, ErrorText, Field, ScrollScreen, Section, s } from '../components/ui';
 import { parseBackup } from '../data/backup';
+import { LOCK_SUPPORTED } from '../data/lockStorage';
+import { useLock } from '../lock';
 import { useStore } from '../store';
 import { space } from '../theme';
 
-type Note = { area: 'key' | 'import' | 'export' | 'data'; text: string; bad?: boolean } | null;
+type Note = { area: 'lock' | 'key' | 'import' | 'export' | 'data'; text: string; bad?: boolean } | null;
 
 export function SettingsScreen() {
   const { profile, setProfile, apiKey, setApiKey, importData, exportJson, loadSample, clearAll, applications } = useStore();
+  const lock = useLock();
   const [key, setKey] = useState('');
   const [json, setJson] = useState('');
   const [note, setNote] = useState<Note>(null);
@@ -31,6 +34,17 @@ export function SettingsScreen() {
       setNote({ area: 'key', text: value ? 'Key saved' : 'Key removed' });
     } catch (e) {
       setNote({ area: 'key', text: `Could not change the key: ${errorText(e)}`, bad: true });
+    }
+  };
+  const toggleLock = async () => {
+    const on = !lock.enabled;
+    try {
+      const result = await lock.setEnabled(on);
+      if (result === 'ok') setNote({ area: 'lock', text: on ? 'App lock is on' : 'App lock is off' });
+      else if (result === 'no-screen-lock') setNote({ area: 'lock', text: "Set a fingerprint or PIN in your phone's settings first, then try again.", bad: true });
+      else setNote({ area: 'lock', text: 'Not changed, because the check did not pass.', bad: true });
+    } catch (e) {
+      setNote({ area: 'lock', text: `Could not change the lock: ${errorText(e)}`, bad: true });
     }
   };
   const runImport = () => {
@@ -58,6 +72,17 @@ export function SettingsScreen() {
   return (
     <ScrollScreen>
       <Field label="Your name" hint="Used to sign follow-up drafts" testID="settings-name" value={profile.name} maxLength={120} onChangeText={(name) => setProfile({ ...profile, name })} autoCapitalize="words" />
+
+      {LOCK_SUPPORTED ? (
+        <Section title="App lock">
+          <Text style={s.small}>
+            {lock.enabled ? 'On. ' : 'Off. '}
+            When it is on, HuntMate asks for your fingerprint or phone PIN when you open it, and after 30 seconds away. Your phone does the check. HuntMate never sees your fingerprint.
+          </Text>
+          <Button label={lock.enabled ? 'Turn off app lock' : 'Turn on app lock'} testID="toggle-lock" onPress={toggleLock} />
+          {show('lock')}
+        </Section>
+      ) : null}
 
       <Section title="Claude API key">
         <Text style={s.small}>

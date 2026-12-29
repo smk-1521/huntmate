@@ -7,6 +7,7 @@ import type { ComponentProps } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { s } from './src/components/ui';
+import { LockProvider } from './src/lock';
 import { AgentScreen } from './src/screens/AgentScreen';
 import { JobDetailScreen } from './src/screens/JobDetailScreen';
 import { JobFormScreen } from './src/screens/JobFormScreen';
@@ -101,7 +102,9 @@ export default function App() {
       <StatusBar style="dark" />
       <View style={{ flex: 1, width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center' }}>
         <StoreProvider>
-          <Root />
+          <LockProvider>
+            <Root />
+          </LockProvider>
         </StoreProvider>
       </View>
     </SafeAreaProvider>

@@ -32,13 +32,14 @@ The Actions tab then runs the type check, the tests and a web build on every pus
 
 ## 3. As an Android app file (APK)
 
-```bash
-npm install -g eas-cli
-eas login
-eas build -p android --profile preview
-```
+GitHub builds it, so nothing needs installing on your computer.
 
-You need a free Expo account. Expo builds the file on its servers and gives you a link to open on the phone.
+1. On GitHub open **Actions**, choose **android-apk**, then **Run workflow**.
+2. When it finishes, open **Releases** and download `HuntMate.apk` on your phone.
+
+This build is signed with the standard test key that comes with the project template. That is fine for trying the app. Before giving it to many people, create your own signing key.
+
+On the phone, also check the app lock: turn it on in Settings, close the app, reopen it, and unlock with your fingerprint. Then leave the app for more than 30 seconds and come back.
 
 ## 4. As a website
 

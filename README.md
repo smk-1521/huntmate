@@ -12,6 +12,7 @@ It came from a real problem: handling many applications at once and losing track
 - **Jobs:** every application with its stage, dates, notes and saved draft.
 - **Agent:** ask "Who hasn't replied in 7 days?" or "Draft a follow-up to Banyan Labs". Lookups run at once. Changes wait for your approval.
 - **Match:** paste a job description to see which named skills you have and which are missing.
+- **App lock (phone app):** optional. Asks for your fingerprint or phone PIN on opening, and after 30 seconds away.
 
 It does not apply to jobs or send messages for you. You copy or share the draft yourself.
 
@@ -65,7 +66,7 @@ tests/        unit tests, misbehaving-model tests, and agent scenarios
 
 ## Privacy
 
-Data stays on the phone unless you use Claude. Then the chat, your name, your skills and the job records the agent looks up go to Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export.
+Data stays on the phone unless you use Claude. Then the chat, your name, your skills and the job records the agent looks up go to Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export. The app lock hides the screens. It does not encrypt the saved jobs, which rely on Android's own protection.
 
 ## Known limits
 
