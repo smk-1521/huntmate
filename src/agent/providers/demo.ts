@@ -11,14 +11,16 @@ type Target = { company: string; role?: string };
 type Intent =
   | { kind: 'silent'; days: number }
   | { kind: 'due' }
+  | { kind: 'advice' }
   | { kind: 'stats' }
   | ({ kind: 'draft' | 'sent' } & Target)
   | ({ kind: 'move'; stage: Stage } & Target)
   | { kind: 'add'; company: string; role: string }
   | { kind: 'help' };
 
-const HELP =
-  'Demo mode understands a few requests:\n• Who needs a follow-up?\n• Who hasn\'t replied in 7 days?\n• Draft a follow-up to Banyan Labs\n• I sent the follow-up to Banyan Labs\n• Move Banyan Labs to offer\n• Add Acme as Flutter Developer\n• How is my search going?';
+const help = (company: string) =>
+  'Basic mode understands a few requests:\n• What should I do today?\n• Who needs a follow-up?\n• Who hasn\'t replied in 7 days?\n• Draft a follow-up to COMPANY\n• I sent the follow-up to COMPANY\n• Move COMPANY to offer\n• Add Acme as Flutter Developer\n• How is my search going?'.replace(/COMPANY/g, () => company);
+const WHAT_TO_DO = /\bwhat\b.*\b(?:do|next)\b|\bnext step|\badvi[cs]e|\bsuggest|\bhelp me\b/i;
 
 /** "Banyan Labs – Flutter Developer" names one job when a company has several. */
 function target(s: string): Target {
@@ -45,6 +47,7 @@ export function parseIntent(text: string): Intent {
   if (m) return { kind: 'draft', ...target(m[1]) };
   m = t.match(/(\d+)\s*(day|week)s?/i);
   if (m) return { kind: 'silent', days: Number(m[1]) * (m[2].toLowerCase() === 'week' ? 7 : 1) };
+  if (WHAT_TO_DO.test(t) && !/\byou\b/i.test(t)) return { kind: 'advice' };
   if (/follow|\bdue\b|today|chase/i.test(t)) return { kind: 'due' };
   if (/repl(y|ied)|heard|silent|quiet|respon/i.test(t)) return { kind: 'silent', days: 7 };
   if (/how many|stat|summary|going|progress/i.test(t)) return { kind: 'stats' };
@@ -52,6 +55,18 @@ export function parseIntent(text: string): Intent {
 }
 
 const days = (n: number | null) => (n === null ? 'date not known' : `${n} ${n === 1 ? 'day' : 'days'} quiet`);
+function step(a: ApplicationSummary): string {
+  if (a.stage === 'interview') return 'You had an interview. Ask about the next step.';
+  if (a.stage === 'task') return 'Ask if they have looked at your task.';
+  return a.follow_ups_sent ? 'Send one last follow-up, then move on.' : 'Send a short follow-up.';
+}
+const MAX_STEPS = 5;
+function advice(apps: ApplicationSummary[]): string {
+  if (!apps.length) return 'No follow-up is due today. It is a good day to apply for new jobs.';
+  const steps = apps.slice(0, MAX_STEPS).map((a, i) => `${i + 1}. ${a.company}, ${days(a.silent_days)}. ${step(a)}`);
+  const more = apps.length > MAX_STEPS ? `\n${apps.length - MAX_STEPS} more in the Today tab.` : '';
+  return `Do these today, most important first:\n${steps.join('\n')}${more}\nTo start, type: Draft a follow-up to ${apps[0].company}`;
+}
 const lines = (apps: ApplicationSummary[]) => apps.map((a) => `• ${a.company}, ${a.role}: ${days(a.silent_days)}`).join('\n');
 
 export function draftFor(app: ApplicationSummary, userName: string) {
@@ -87,12 +102,13 @@ function afterTools(intent: Intent, last: ToolResult[], req: ProviderRequest): R
   }
   if (r.name === 'get_due_followups') {
     const apps: ApplicationSummary[] = out.applications;
+    if (intent.kind === 'advice') return say(advice(apps));
     return say(apps.length ? `These need a follow-up, most important first:\n${lines(apps)}` : 'Nothing is due today.');
   }
   if (r.name === 'list_applications') {
     const apps: ApplicationSummary[] = out.applications;
     if (intent.kind === 'silent') return say(apps.length ? `Quiet for ${intent.days} days or more:\n${lines(apps)}` : `No open application has been quiet for ${intent.days} days.`);
-    if (!('company' in intent)) return say(HELP);
+    if (!('company' in intent)) return say(help(apps[0]?.company ?? 'Acme'));
     if (apps.length === 0) return say(`I could not find "${intent.company}" in your list.`);
     const exact = apps.filter((a) => a.company.toLowerCase() === intent.company.toLowerCase());
     let hits = exact.length ? exact : apps;
@@ -108,7 +124,7 @@ function afterTools(intent: Intent, last: ToolResult[], req: ProviderRequest): R
   if (r.name === 'change_stage') return say(`Moved ${out.moved} to ${STAGE_LABEL[out.stage as Stage]}.`);
   if (r.name === 'log_followup') return say(`Recorded. The count for ${out.recorded_for} starts again today.`);
   if (r.name === 'add_application') return say(`Added ${out.added}.`);
-  return say(HELP);
+  return say(help('Acme'));
 }
 
 export const demoProvider: Provider = {
@@ -120,11 +136,11 @@ export const demoProvider: Provider = {
     if (last?.role === 'tool' && last.results.length) return afterTools(intent, last.results, req);
     switch (intent.kind) {
       case 'silent': return call('list_applications', { min_silent_days: intent.days });
-      case 'due': return call('get_due_followups', {});
+      case 'due': case 'advice': return call('get_due_followups', {});
       case 'stats': return call('get_stats', {});
       case 'add': return call('add_application', { company: intent.company, role: intent.role });
       case 'draft': case 'sent': case 'move': return call('list_applications', { company: intent.company });
-      default: return say(HELP);
+      default: return call('list_applications', {});
     }
   },
 };

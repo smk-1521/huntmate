@@ -24,7 +24,10 @@ const SCENARIOS: Scenario[] = [
   { ask: 'I sent the follow-up to Kumil Software today', tools: ['list_applications', 'log_followup'], approve: true, says: /Recorded/, check: (a) => expect(named(a, 'Kumil Software').followUpsSent).toBe(1) },
   { ask: 'Add Acme as a Flutter Developer', tools: ['add_application'], approve: true, says: /Added Acme/, check: (a) => { expect(a).toHaveLength(8); expect(named(a, 'Acme').appliedOn).toBeNull(); } },
   { ask: 'Draft a follow-up to Nobody Ltd', tools: ['list_applications'], says: /could not find/ },
-  { ask: 'Tell me a joke', tools: [], says: /Demo mode/ },
+  { ask: 'Tell me a joke', tools: ['list_applications'], says: /Basic mode[\s\S]*Draft a follow-up to (?!COMPANY|Acme)/ },
+  { ask: 'What to do with these jobs ?', tools: ['get_due_followups'], says: /1\. Banyan Labs[\s\S]*interview[\s\S]*2\. Kumil Software[\s\S]*task[\s\S]*3\. Marudham/, notSays: /Vaigai|Neithal/ },
+  { ask: 'What should I do today?', tools: ['get_due_followups'], says: /Do these today/ },
+  { ask: 'What can you do?', tools: ['list_applications'], says: /Basic mode/ },
 ];
 
 describe('two jobs at one company', () => {

@@ -20,6 +20,11 @@ const DONE: Record<string, string> = {
   change_stage: 'Changed the stage',
   log_followup: 'Recorded the follow-up',
 };
+const SERVICE_NOTE = {
+  none: 'Basic mode: fixed rules, works offline',
+  groq: 'AI on: this chat is sent to Groq',
+  claude: 'AI on: this chat is sent to Anthropic',
+} as const;
 const WRITES = ['add_application', 'save_followup_draft', 'change_stage', 'log_followup'];
 
 function toolLine(r: ToolResult): string {
@@ -52,7 +57,7 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
   const nav = useNavigation();
   const insets = useSafeAreaInsets();
   const { applications, today } = useStore();
-  const { state, busy, isDemo, ask, resolve, reset } = useAgent();
+  const { state, busy, service, ask, resolve, reset } = useAgent();
   const [input, setInput] = useState('');
   const [sending, setSending] = useState('');
   const [choices, setChoices] = useState<Record<string, Decision>>({});
@@ -87,6 +92,7 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
 
   const firstDue = dueFollowUps(applications, today)[0]?.app.company;
   const starters = [
+    'What should I do today?',
     'Who needs a follow-up?',
     "Who hasn't replied in 7 days?",
     ...(firstDue ? [`Draft a follow-up to ${firstDue}`] : []),
@@ -103,9 +109,9 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
       <StorageBanner />
       <View style={a.top}>
         <Text style={[s.small, { flex: 1 }]}>
-          {isDemo ? 'Demo mode: fixed rules, works offline' : 'Claude: your data in this chat is sent to Anthropic'}
+          {SERVICE_NOTE[service ?? 'none']}
         </Text>
-        <Button label={isDemo ? 'Add key' : 'Change'} kind="plain" accessibilityLabel="Change agent mode in Settings" onPress={() => nav.navigate('Settings')} />
+        <Button label={!service ? 'Add free AI' : 'Change'} kind="plain" accessibilityLabel="Change agent mode in Settings" onPress={() => nav.navigate('Settings')} />
         <Button
           label="New chat"
           kind="plain"

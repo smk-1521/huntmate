@@ -57,7 +57,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         setKey(await loadApiKey());
       } catch {
-        // The app works without a key, in demo mode.
+        // The app works without a key, in basic mode.
       }
       setReady(true);
     })();

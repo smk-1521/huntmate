@@ -43,4 +43,4 @@ On the phone, also check the app lock: turn it on in Settings, close the app, re
 
 ## 4. As a website
 
-Import the GitHub repo in Vercel. `vercel.json` already holds the settings. The site runs in demo mode until a visitor adds their own key.
+Import the GitHub repo in Vercel. `vercel.json` already holds the settings. The site runs in basic mode until a visitor adds their own key.

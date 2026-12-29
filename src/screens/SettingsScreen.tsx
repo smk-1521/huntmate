@@ -1,6 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Platform, Text, View } from 'react-native';
+import { keyKind } from '../agent/providers/pick';
 import { errorText, plural } from '../components/format';
 import { Button, ConfirmButton, ErrorText, Field, ScrollScreen, Section, s } from '../components/ui';
 import { parseBackup } from '../data/backup';
@@ -28,6 +29,10 @@ export function SettingsScreen() {
     );
 
   const saveKey = async (value: string) => {
+    if (value && !keyKind(value)) {
+      setNote({ area: 'key', text: 'This is not a Groq or Claude key. It should start with gsk_ or sk-ant-.', bad: true });
+      return;
+    }
     try {
       await setApiKey(value);
       setKey('');
@@ -84,14 +89,14 @@ export function SettingsScreen() {
         </Section>
       ) : null}
 
-      <Section title="Claude API key">
+      <Section title="AI for the agent">
         <Text style={s.small}>
-          Optional. Without a key the agent runs in demo mode.{' '}
-          {Platform.OS === 'web' ? "The key is kept until you refresh this page." : "The key is stored in this device's secure store."} It is sent only to api.anthropic.com. Usage is billed to your own Anthropic account.
+          Optional. Without a key the agent runs in basic mode. Add a free Groq key (starts with gsk_), or a Claude key that is billed to your own account (starts with sk-ant-).{' '}
+          {Platform.OS === 'web' ? 'The key is kept until you refresh this page.' : "The key is stored in this device's secure store."} Your questions, name, skills and the job records it looks up go to that service.
         </Text>
         {apiKey ? (
           <>
-            <Text style={s.strong}>Key saved</Text>
+            <Text style={s.strong}>{keyKind(apiKey) === 'groq' ? 'Groq key saved' : 'Claude key saved'}</Text>
             <Button label="Remove key" onPress={() => saveKey('')} />
           </>
         ) : (
