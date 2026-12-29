@@ -86,7 +86,7 @@ function Root() {
   return (
     <NavigationContainer theme={navTheme}>
       <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '800' }, headerShadowVisible: false }}>
-        <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false, title: 'Thodar' }} />
+        <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false, title: 'HuntMate' }} />
         <Stack.Screen name="JobDetail" component={JobDetailScreen} options={{ title: 'Job' }} />
         <Stack.Screen name="JobForm" component={JobFormScreen} options={{ title: 'Add a job' }} />
         <Stack.Screen name="Settings" component={SettingsScreen} />

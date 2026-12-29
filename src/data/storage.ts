@@ -3,8 +3,8 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { parseBackup, type AppData } from './backup';
 
-const DATA_KEY = 'thodar.data.v1';
-const API_KEY = 'thodar.anthropic_key';
+const DATA_KEY = 'huntmate.data.v1';
+const API_KEY = 'huntmate.anthropic_key';
 
 export type LoadResult = { ok: true; data: AppData | null } | { ok: false; error: string };
 

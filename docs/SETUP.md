@@ -17,14 +17,14 @@ Check these on the phone, because they could not be tested in a browser:
 
 ## 2. On GitHub
 
-Create an empty repo named `thodar`, then:
+Create an empty repo named `huntmate`, then:
 
 ```bash
 git init
 git add .
-git commit -m "Thodar: job follow-up tracker with an approval-gated agent"
+git commit -m "HuntMate: job follow-up tracker with an approval-gated agent"
 git branch -M main
-git remote add origin https://github.com/YOUR-USERNAME/thodar.git
+git remote add origin https://github.com/YOUR-USERNAME/huntmate.git
 git push -u origin main
 ```
 

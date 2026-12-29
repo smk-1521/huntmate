@@ -18,7 +18,7 @@ export function TodayScreen() {
           Know who has gone quiet
         </Text>
         <Text style={[s.body, { marginTop: space.s, marginBottom: space.xl }]}>
-          Add the jobs you applied for. Thodar counts the days since you last heard anything and shows who needs a follow-up.
+          Add the jobs you applied for. HuntMate counts the days since you last heard anything and shows who needs a follow-up.
         </Text>
         <View style={{ gap: space.m }}>
           <Button label="Add a job" kind="primary" onPress={() => nav.navigate('JobForm')} />

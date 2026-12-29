@@ -1,6 +1,6 @@
-# Thodar
+# HuntMate
 
-Thodar (தொடர், Tamil for "continue") is a mobile app for job seekers. It shows which applications have gone quiet, helps you follow up, and includes an AI agent that must ask before it changes anything.
+HuntMate is a mobile app for job seekers. It shows which applications have gone quiet, helps you follow up, and includes an AI agent that must ask before it changes anything.
 
 It came from a real problem: handling many applications at once and losing track of who still owes a reply.
 
