@@ -8,6 +8,8 @@ const B = '00000000-0000-0000-0000-00000000000b';
 const db = new PGlite();
 const setup = readFileSync('supabase/setup.sql', 'utf8');
 
+const aiLimit = readFileSync('supabase/ai-limit.sql', 'utf8');
+
 const as = async (role: 'anon' | 'authenticated', uid: string, sql: string) => {
   await db.exec(`set role ${role}; select set_config('test.uid', '${uid}', false);`);
   try {
@@ -28,6 +30,7 @@ beforeAll(async () => {
     alter default privileges in schema public grant execute on functions to anon, authenticated;
     insert into auth.users values ('${A}'), ('${B}');`);
   await db.exec(setup);
+  await db.exec(aiLimit);
   await add(A, 'a1');
   await add(B, 'b1');
 }, 30_000);
@@ -55,6 +58,30 @@ describe('account database', () => {
   });
   it('very large rows are refused', async () => {
     await expect(as('authenticated', A, `insert into public.jobs (user_id, id, data) values ('${A}', 'big', jsonb_build_object('n', repeat('x', 50000)))`)).rejects.toThrow(/check constraint/);
+  });
+  it('counts AI questions for each person and stops at 10', async () => {
+    const step = async (uid: string, name: string) => (await as('authenticated', uid, `select public.use_ai('${name}') as r`)).rows[0].r as { left: number; limit: number; blocked: boolean };
+    expect(await step(A, 'peek')).toEqual({ blocked: false, left: 10, limit: 10 });
+    for (let i = 0; i < 10; i++) await step(A, 'question');
+    expect((await step(A, 'request')).left).toBe(0);
+    expect((await step(B, 'peek')).left).toBe(10);
+    await db.exec(aiLimit); // running the file again keeps the count
+    expect((await step(A, 'peek')).left).toBe(0);
+  });
+  it('stops someone who sends far too many requests', async () => {
+    let blocked = 0;
+    for (let i = 0; i < 45; i++) if (((await as('authenticated', B, `select public.use_ai('request') as r`)).rows[0].r as { blocked: boolean }).blocked) blocked++;
+    expect(blocked).toBe(5);
+  });
+  it('starts again the next day and forgets old days', async () => {
+    await db.exec(`update public.ai_usage set day = day - 1`);
+    expect((await as('authenticated', A, `select public.use_ai('peek') as r`)).rows[0].r).toMatchObject({ left: 10 });
+    expect((await db.query(`select * from public.ai_usage where user_id = '${A}'`)).rows).toHaveLength(1);
+  });
+  it('nobody can read or reset the counts, or ask without a login', async () => {
+    await expect(as('authenticated', A, 'update public.ai_usage set questions = 0')).rejects.toThrow(/permission denied/);
+    await expect(as('authenticated', A, 'select * from public.ai_usage')).rejects.toThrow(/permission denied/);
+    await expect(as('anon', '', `select public.use_ai('peek')`)).rejects.toThrow(/permission denied/);
   });
   it('deleting an account removes that person and their jobs only', async () => {
     await as('authenticated', A, 'select public.delete_my_account()');

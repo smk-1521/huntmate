@@ -1,7 +1,8 @@
 import type { User } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { deleteAccount, googleSignInReady, pull, push, returnError, signInWithGoogle, supabase } from './data/cloud';
+import type { Usage } from './agent/providers/shared';
+import { askAiStatus, deleteAccount, googleSignInReady, pull, push, returnError, signInWithGoogle, supabase } from './data/cloud';
 import { planSync, sameData } from './domain/sync';
 import { useStore } from './store';
 
@@ -9,6 +10,10 @@ type Account = {
   user: { id: string; email: string; name: string } | null;
   /** null while asking the server. */
   googleReady: boolean | null;
+  /** The AI that comes with an account. null while asking. */
+  aiReady: boolean | null;
+  aiUsage: Usage | null;
+  setAiUsage: (u: Usage) => void;
   busy: boolean;
   /** Login problems. Sync problems are in `syncError`. */
   error: string;
@@ -35,6 +40,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const { ready, applications, profile, sync, clearAll, setApiKey } = useStore();
   const [user, setUser] = useState<User | null>(null);
   const [googleReady, setGoogleReady] = useState<boolean | null>(null);
+  const [aiReady, setAiReady] = useState<boolean | null>(null);
+  const [aiUsage, setAiUsage] = useState<Usage | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(returnError);
   const [syncing, setSyncing] = useState(false);
@@ -61,6 +68,18 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     googleSignInReady().then(setGoogleReady, () => setGoogleReady((p) => p ?? false));
   }, []);
   useEffect(askServer, [askServer]);
+
+  const checkAi = useCallback(() => {
+    const id = active.current;
+    askAiStatus(!!id).then(
+      ({ ready: on, usage }) => {
+        setAiReady(on);
+        if (active.current === id) setAiUsage(usage);
+      },
+      () => setAiReady((p) => p ?? false),
+    );
+  }, []);
+  useEffect(checkAi, [checkAi, userId]);
 
   const syncNow = useCallback((): Promise<boolean> => {
     if (running.current) return running.current;
@@ -114,11 +133,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      checkAi();
       if (active.current) void syncNow();
       else askServer();
     });
     return () => sub.remove();
-  }, [syncNow, askServer]);
+  }, [syncNow, askServer, checkAi]);
 
   const leave = useCallback(async () => {
     active.current = null;
@@ -133,7 +153,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Account>(
     () => ({
       user: user && { id: user.id, email: user.email ?? '', name: String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? '') },
-      googleReady, busy, error, syncing, syncError, checked, lastSync, syncNow,
+      googleReady, aiReady, aiUsage, setAiUsage, busy, error, syncing, syncError, checked, lastSync, syncNow,
       signIn: async () => {
         setBusy(true);
         setError('');
@@ -160,7 +180,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         await leave();
       },
     }),
-    [user, googleReady, busy, error, syncing, syncError, checked, lastSync, syncNow, leave],
+    [user, googleReady, aiReady, aiUsage, busy, error, syncing, syncError, checked, lastSync, syncNow, leave],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

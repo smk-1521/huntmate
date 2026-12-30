@@ -1,13 +1,19 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useAccount } from '../account';
+import { accessToken, AI_URL } from '../data/cloud';
 import { useStore } from '../store';
 import { keyKind, pickProvider } from './providers/pick';
+import { createSharedProvider } from './providers/shared';
 import { canRetry, decide, initialState, retry, send } from './loop';
 import type { AgentState, Decision } from './types';
 
 /** Connects the plain-TypeScript agent loop to React. */
 export function useAgent() {
   const { world, apiKey } = useStore();
-  const provider = useMemo(() => pickProvider(apiKey), [apiKey]);
+  const { user, aiReady, setAiUsage } = useAccount();
+  // Your own key wins if you added one. Otherwise a signed-in person gets the included AI.
+  const included = !keyKind(apiKey) && !!user && !!aiReady;
+  const provider = useMemo(() => (included ? createSharedProvider(AI_URL, accessToken, setAiUsage) : pickProvider(apiKey)), [apiKey, included, setAiUsage]);
   const [state, setState] = useState<AgentState>(initialState);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false); // state updates are async; the ref stops a double tap from running twice
@@ -25,7 +31,7 @@ export function useAgent() {
   return {
     state,
     busy,
-    service: keyKind(apiKey),
+    service: included ? ('included' as const) : keyKind(apiKey),
     ask: (text: string) => run(() => send(state, text, provider, world)),
     canRetry: !busy && canRetry(state),
     retry: () => run(() => retry(state, provider, world)),

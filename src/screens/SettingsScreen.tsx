@@ -18,7 +18,8 @@ type Note = { area: 'lock' | 'key' | 'import' | 'export' | 'data'; text: string;
 
 export function SettingsScreen() {
   const { profile, setProfile, apiKey, setApiKey, importData, exportJson, loadSample, clearAll, applications, storageError } = useStore();
-  const { user } = useAccount();
+  const { user, aiReady, aiUsage } = useAccount();
+  const [ownKey, setOwnKey] = useState(false);
   const lock = useLock();
   const [key, setKey] = useState('');
   const [json, setJson] = useState('');
@@ -102,24 +103,41 @@ export function SettingsScreen() {
 
       <Section title="AI assistant">
         <View style={s.card}>
-        <Text style={s.small}>
-          {apiKey
-            ? 'Your questions, name, skills, web searches and the job records it looks up go to this service.'
-            : 'Turn on a real AI that can answer anything and search the web. It needs a free key from Groq. No card is needed.'}
-        </Text>
-        {apiKey ? (
-          <>
-            <Text style={s.strong}>{keyKind(apiKey) === 'groq' ? 'Groq key saved' : 'Claude key saved'}</Text>
-            <Button label="Remove key" onPress={() => saveKey('')} />
-          </>
-        ) : (
-          <>
-            <Button label="Get a free key" icon="open-outline" onPress={() => void Linking.openURL('https://console.groq.com/keys')} />
-            <Field label="Paste your key" hint={`Starts with gsk_. A Claude key (sk-ant-) also works and is billed to you. ${Platform.OS === 'web' ? 'The key is kept until you refresh this page.' : 'It is kept in this phone\'s secure storage.'}`} testID="api-key-input" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" />
-            <Button label="Save key" kind="primary" disabled={!key.trim()} onPress={() => saveKey(key.trim())} />
-          </>
-        )}
-        {note?.area === 'key' && note.text === 'Key saved' ? null : show('key')}
+          {apiKey ? (
+            <>
+              <Text style={s.strong}>{keyKind(apiKey) === 'groq' ? 'Your own Groq key is in use' : 'Your own Claude key is in use'}</Text>
+              <Text style={s.small}>Your questions, name, skills, web searches and the job records it looks up go to this service.</Text>
+              <Button label="Remove key" onPress={() => saveKey('')} />
+            </>
+          ) : (
+            <>
+              {aiReady && user ? (
+                <View>
+                  <Text style={s.strong}>Included with your account</Text>
+                  <Text style={s.small} testID="ai-left">
+                    {aiUsage ? `${aiUsage.left} of ${aiUsage.limit || 10} free questions left today. ` : 'Free questions every day. '}
+                    Your questions, name, skills, web searches and the job records it looks up go through HuntMate's server to Groq, the AI company that answers. HuntMate does not keep them.
+                  </Text>
+                </View>
+              ) : (
+                <Text style={s.small}>
+                  {aiReady
+                    ? 'The AI is free and needs no key. Sign in with Google above to start.'
+                    : 'Turn on a real AI that can answer anything and search the web. It needs a free key from Groq. No card is needed.'}
+                </Text>
+              )}
+              {aiReady && !ownKey ? (
+                <Button label="Use my own key instead" kind="plain" testID="own-key" onPress={() => setOwnKey(true)} />
+              ) : (
+                <>
+                  <Button label="Get a free key" icon="open-outline" onPress={() => void Linking.openURL('https://console.groq.com/keys')} />
+                  <Field label="Paste your key" hint={`Starts with gsk_. A Claude key (sk-ant-) also works and is billed to you. ${Platform.OS === 'web' ? 'The key is kept until you refresh this page.' : 'It is kept in this phone\'s secure storage.'}`} testID="api-key-input" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" />
+                  <Button label="Save key" kind="primary" disabled={!key.trim()} onPress={() => saveKey(key.trim())} />
+                </>
+              )}
+            </>
+          )}
+          {note?.area === 'key' && note.text === 'Key saved' ? null : show('key')}
         </View>
       </Section>
 

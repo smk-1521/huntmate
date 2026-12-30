@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import * as ExpoCrypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import { readUsage, type Usage } from '../agent/providers/shared';
 import type { Remote, SyncPlan } from '../domain/sync';
 import { applicationSchema, profileSchema, type Application } from '../domain/types';
 
@@ -105,6 +106,20 @@ export async function push(userId: string, plan: SyncPlan): Promise<void> {
     const { error } = await supabase.from('profiles').upsert({ user_id: userId, data: plan.merged.profile, updated_at });
     if (error) throw error;
   }
+}
+
+// The web version asks its own address. The phone app always asks the live site.
+export const AI_URL = isWeb && typeof window !== 'undefined' ? `${window.location.origin}/api/ai` : 'https://huntmates.vercel.app/api/ai';
+
+/** Renews the login first when it is about to end. */
+export const accessToken = async (): Promise<string> => (await supabase.auth.getSession()).data.session?.access_token ?? '';
+
+/** Is the included AI switched on, and how many questions are left today? */
+export async function askAiStatus(signedIn: boolean): Promise<{ ready: boolean; usage: Usage | null }> {
+  const token = signedIn ? await accessToken() : '';
+  const res = await fetch(AI_URL, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+  const json = (await res.json()) as { ready?: boolean };
+  return { ready: res.ok && json.ready === true, usage: readUsage(json) };
 }
 
 export async function deleteAccount(): Promise<void> {

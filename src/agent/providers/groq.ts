@@ -3,7 +3,7 @@ import { isWebUrl } from '../../domain/markdown';
 import type { Message, Provider, WebResult } from '../types';
 import { systemPrompt } from './anthropic';
 
-const URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const GROQ_MODEL = 'openai/gpt-oss-120b';
 /** A second model with its own free limit does the searching, so the main chat keeps its own. */
 export const GROQ_SEARCH_MODEL = 'openai/gpt-oss-20b';
@@ -91,20 +91,49 @@ export function findSources(details: unknown, answer: string): WebResult['source
 /** The search model marks its sources like 【2†L6-L10】, which means nothing to a reader. */
 const stripMarks = (text: string) => text.replace(/\s*【[^】]*】/g, '');
 
+type ChatRequest = { kind: 'chat' | 'search'; messages: Record<string, unknown>[]; tools?: unknown[] };
+/** Where requests go: straight to Groq with the person's own key, or to the HuntMate server, which holds a shared one. */
+export type Connection = {
+  name: string;
+  url: string;
+  headers: () => Promise<Record<string, string>>;
+  body: (req: ChatRequest) => Record<string, unknown>;
+  explain: (res: Response) => string | Promise<string>;
+  onReply?: (json: unknown) => void;
+};
+
 export function createGroqProvider(apiKey: string, fetchFn: typeof fetch = fetch, wait: (ms: number) => Promise<unknown> = sleep): Provider {
+  return connect(
+    {
+      name: 'Groq',
+      url: GROQ_URL,
+      headers: async () => ({ authorization: `Bearer ${apiKey}` }),
+      body: ({ kind, messages, tools }) =>
+        kind === 'chat'
+          ? { model: GROQ_MODEL, max_completion_tokens: 2500, reasoning_effort: 'medium', include_reasoning: false, messages, tools }
+          : { model: GROQ_SEARCH_MODEL, max_completion_tokens: 2000, reasoning_effort: 'low', messages, tools: [{ type: 'browser_search' }], tool_choice: 'required' },
+      explain: (res) => explain(res.status),
+    },
+    fetchFn,
+    wait,
+  );
+}
+
+export function connect(to: Connection, fetchFn: typeof fetch = fetch, wait: (ms: number) => Promise<unknown> = sleep): Provider {
   const post = async (body: string) => {
+    const headers = { 'content-type': 'application/json', ...(await to.headers()) };
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     try {
-      return await fetchFn(URL, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body });
+      return await fetchFn(to.url, { method: 'POST', signal: abort.signal, headers, body });
     } catch {
       throw new Error(abort.signal.aborted ? 'The AI took too long to answer. Try again.' : 'Could not reach the AI service. Check your internet.');
     } finally {
       clearTimeout(timer);
     }
   };
-  const complete = async (request: Record<string, unknown>) => {
-    const body = JSON.stringify(request);
+  const complete = async (request: ChatRequest) => {
+    const body = JSON.stringify(to.body(request));
     let res = await post(body);
     if (res.status === 429) {
       const seconds = Number(res.headers.get('retry-after') ?? NaN);
@@ -113,18 +142,17 @@ export function createGroqProvider(apiKey: string, fetchFn: typeof fetch = fetch
         res = await post(body);
       }
     }
-    if (!res.ok) throw new Error(explain(res.status));
-    return responseSchema.parse(await res.json()).choices[0];
+    if (!res.ok) throw new Error(await to.explain(res));
+    const json: unknown = await res.json();
+    to.onReply?.(json);
+    return responseSchema.parse(json).choices[0];
   };
 
   return {
-    name: 'Groq',
+    name: to.name,
     async next(req) {
       const { finish_reason, message } = await complete({
-        model: GROQ_MODEL,
-        max_completion_tokens: 2500,
-        reasoning_effort: 'medium',
-        include_reasoning: false,
+        kind: 'chat',
         messages: [{ role: 'system', content: systemPrompt(req, true) }, ...toChatMessages(recentMessages(req.messages))],
         tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
       });
@@ -138,15 +166,11 @@ export function createGroqProvider(apiKey: string, fetchFn: typeof fetch = fetch
     },
     async searchWeb(query, today) {
       const { message } = await complete({
-        model: GROQ_SEARCH_MODEL,
-        max_completion_tokens: 2000,
-        reasoning_effort: 'low',
+        kind: 'search',
         messages: [
           { role: 'system', content: `Today is ${today}. Search the web and answer in under 150 words, using only what you find. Give dates and numbers where they matter. End with the full web addresses of the pages you used.` },
           { role: 'user', content: query },
         ],
-        tools: [{ type: 'browser_search' }],
-        tool_choice: 'required',
       });
       const answer = stripMarks(message.content ?? '').trim();
       if (!answer) throw new Error('The web search found nothing useful');

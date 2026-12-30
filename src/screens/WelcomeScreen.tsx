@@ -17,10 +17,10 @@ const EXAMPLE: Bar[] = [2, 3, 4, 6, 8, 11, 15, 21].map((days, i) => ({ id: Strin
 const POINTS: { icon: IconName; title: string; text: string }[] = [
   { icon: 'hourglass-outline', title: 'See who has gone quiet', text: 'HuntMate counts the days since each company last replied and tells you when to write.' },
   { icon: 'sparkles-outline', title: 'Ask anything', text: 'An AI assistant that knows your job list and can search the web. It never changes a job without your approval.' },
-  { icon: 'lock-closed-outline', title: 'Your list stays with you', text: 'Jobs are saved on your device. Nothing is shared unless you turn on the AI.' },
+  { icon: 'lock-closed-outline', title: 'Your list stays with you', text: 'Jobs are saved on your device. Nothing goes to an AI until you ask it something.' },
 ];
 
-const WITH_ACCOUNT: (typeof POINTS)[number] = { icon: 'sync-outline', title: 'The same list everywhere', text: 'Sign in to keep your jobs safe and see them on your phone and computer. Without an account they stay on this device.' };
+const WITH_ACCOUNT: (typeof POINTS)[number] = { icon: 'sync-outline', title: 'The same list everywhere', text: 'Sign in to use the free AI, keep your jobs safe and see them on your phone and computer. Without an account they stay on this device.' };
 
 function DarkButton({ label, onPress, solid, testID }: { label: string; onPress: () => void; solid?: boolean; testID?: string }) {
   return (

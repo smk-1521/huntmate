@@ -5,10 +5,12 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAccount } from '../account';
 import { lastQuestion } from '../agent/loop';
 import type { Decision, Message, ToolResult } from '../agent/types';
 import { useAgent } from '../agent/useAgent';
 import { Logo } from '../components/Bars';
+import { plural } from '../components/format';
 import { Markdown } from '../components/Markdown';
 import { Button, ErrorText, IconButton, s, StorageBanner, type IconName } from '../components/ui';
 import { dueFollowUps } from '../domain/followups';
@@ -29,6 +31,7 @@ const DONE: Record<string, string> = {
 };
 const SERVICE_NOTE = {
   none: 'Basic mode: fixed rules, works offline',
+  included: 'AI on: questions go to Groq through HuntMate',
   groq: 'AI on: this chat is sent to Groq',
   claude: 'AI on: this chat is sent to Anthropic',
 } as const;
@@ -132,6 +135,10 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
   const insets = useSafeAreaInsets();
   const { applications, today } = useStore();
   const { state, busy, service, ask, resolve, reset, canRetry, retry } = useAgent();
+  const { user, aiReady, aiUsage, googleReady, signIn, busy: signingIn } = useAccount();
+  // The included AI only needs a login, so offer that instead of a key.
+  const offerLogin = !service && !user && !!aiReady && !!googleReady;
+  const web = service === 'groq' || service === 'included';
   const [input, setInput] = useState('');
   const [sending, setSending] = useState('');
   const [retrying, setRetrying] = useState(false);
@@ -177,7 +184,7 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
   const starters: { icon: IconName; text: string }[] = [
     { icon: 'today-outline', text: 'What should I do today?' },
     ...(firstDue ? [{ icon: 'create-outline' as const, text: `Draft a follow-up to ${firstDue}` }] : []),
-    ...(service === 'groq'
+    ...(web
       ? [
           { icon: 'globe-outline' as const, text: 'What do full stack developers with 2 to 3 years earn in Chennai now?' },
           { icon: 'school-outline' as const, text: 'Ask me one interview question and check my answer' },
@@ -198,8 +205,10 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
       <StorageBanner />
       <View style={a.top}>
         <View style={[a.dot, { backgroundColor: service ? '#2E9E6B' : '#9AAAA4' }]} />
-        <Text style={[s.small, { flex: 1 }]}>{SERVICE_NOTE[service ?? 'none']}</Text>
-        {service ? <IconButton icon="options-outline" label="Change AI in Settings" onPress={() => nav.navigate('Settings')} /> : <Button label="Turn on AI" kind="plain" accessibilityLabel="Turn on AI in Settings" onPress={() => nav.navigate('Settings')} />}
+        <Text style={[s.small, { flex: 1 }]} testID="agent-note">
+          {service === 'included' && aiUsage && !empty ? (aiUsage.left ? `${plural(aiUsage.left, 'AI question')} left today` : 'No AI questions left today') : SERVICE_NOTE[service ?? 'none']}
+        </Text>
+        {service ? <IconButton icon="options-outline" label="Change AI in Settings" onPress={() => nav.navigate('Settings')} /> : offerLogin ? null : <Button label="Turn on AI" kind="plain" accessibilityLabel="Turn on AI in Settings" onPress={() => nav.navigate('Settings')} />}
         {empty ? null : (
           <IconButton
             icon="add-circle-outline"
@@ -228,12 +237,16 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
               {service ? 'Ask me anything' : 'Ask about your job search'}
             </Text>
             <Text style={[s.body, { color: color.muted }]}>
-              {service === 'groq'
+              {web
                 ? 'I know your job list and I can search the web. Nothing in your list changes until you approve it.'
                 : service
                   ? 'I know your job list. Nothing in it changes until you approve it.'
-                  : 'Basic mode answers a few questions about your list. Turn on the free AI to ask anything and search the web.'}
+                  : offerLogin
+                    ? 'Sign in and the AI is ready: ask anything, search the web and draft follow-ups. It is free, and you need no key.'
+                    : 'Basic mode answers a few questions about your list. Turn on the free AI to ask anything and search the web.'}
             </Text>
+            {offerLogin ? <Button label="Continue with Google" icon="logo-google" kind="primary" testID="agent-google" disabled={signingIn} onPress={() => void signIn()} /> : null}
+            {service === 'included' && aiUsage ? <Text style={s.small}>{aiUsage.left ? `You have ${plural(aiUsage.left, 'free question')} left today.` : 'Your free questions for today are used up. They come back at midnight, India time.'}</Text> : null}
             {applications.length === 0 ? <Text style={s.strong}>Your job list is empty here, so answers will be general. Add a job, or import a backup in Settings.</Text> : null}
             <View style={[s.surface, { marginTop: space.s }]}>
               {starters.map((q, i) => (
