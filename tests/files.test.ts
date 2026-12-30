@@ -42,7 +42,7 @@ describe('files the AI makes', () => {
     expect(ok.messages[2]).toMatchObject({ role: 'tool', results: [{ isError: false }] });
     expect(JSON.stringify(ok.messages[2])).toContain('react-guide.html');
     const no = await send(initialState, 'pdf please', scripted({ toolCalls: [make([{ path: 'a.pdf', content: 'x' }])] }, { text: 'I cannot make PDFs.' }), makeWorld());
-    expect(JSON.stringify(no.messages[2])).toContain('printed to PDF');
+    expect(JSON.stringify(no.messages[2])).toContain('PDF and Word buttons');
   });
 });
 

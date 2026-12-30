@@ -27,7 +27,7 @@ export function checkFiles(files: NewFile[]): NewFile[] {
   const seen = new Set<string>();
   return files.map((f) => {
     const path = cleanPath(f.path);
-    if (!TYPES[extension(path)]) throw new Error(`"${f.path}" cannot be made. Allowed types: ${FILE_TYPES.join(', ')}. For a PDF or Word document, make an .html file, which can be printed to PDF.`);
+    if (!TYPES[extension(path)]) throw new Error(`"${f.path}" cannot be made. Allowed types: ${FILE_TYPES.join(', ')}. For a PDF or Word document, make an .html file: its card has PDF and Word buttons.`);
     if (seen.has(path.toLowerCase())) throw new Error(`"${path}" is there twice`);
     if (!f.content.trim()) throw new Error(`"${path}" is empty`);
     seen.add(path.toLowerCase());
@@ -35,7 +35,7 @@ export function checkFiles(files: NewFile[]): NewFile[] {
   });
 }
 
-const CODE_MARKUP = /^(?:code|span|mark|br)$/i;
+const CODE_MARKUP = /^(?:code|span|mark|br|b|i|em|strong)$/i;
 const PHONE = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 const FIT = '<style>svg,img{max-width:100%}pre{overflow-x:auto}table{display:block;max-width:100%;overflow-x:auto}</style>';
 

@@ -14,7 +14,8 @@ import { Logo } from '../components/Bars';
 import { errorText, plural } from '../components/format';
 import { Markdown } from '../components/Markdown';
 import { Button, ErrorText, IconButton, s, StorageBanner, type IconName } from '../components/ui';
-import { saveFile } from '../data/saveFile';
+import { saveFile, savePdf } from '../data/saveFile';
+import { isDocument, toPrintable, toWord } from '../domain/document';
 import { checkFiles, toDownload, type NewFile } from '../domain/files';
 import { dueFollowUps } from '../domain/followups';
 import { isWebUrl, toPlainText } from '../domain/markdown';
@@ -102,11 +103,25 @@ function madeFile(messages: Message[], index: number, callId: string): MadeFile 
 
 function FileCard({ file }: { file: MadeFile }) {
   const [problem, setProblem] = useState('');
+  const [hint, setHint] = useState('');
+  const [busy, setBusy] = useState(false);
   const download = useMemo(() => toDownload(file.title, file.files), [file]);
   const zip = file.files.length > 1;
-  const save = () => {
+  const save = async (work: () => Promise<void>) => {
     setProblem('');
-    saveFile(download).catch((e) => setProblem(`Could not save the file: ${errorText(e)}`));
+    setHint('');
+    setBusy(true);
+    try {
+      await work();
+    } catch (e) {
+      setProblem(`Could not save the file: ${errorText(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pdf = () => {
+    if (Platform.OS === 'web') setTimeout(() => setHint('In the print window, choose "Save as PDF".'));
+    return savePdf(toPrintable(file.files[0]));
   };
   return (
     <View style={[s.surface, { padding: space.l, gap: space.m }]}>
@@ -119,7 +134,18 @@ function FileCard({ file }: { file: MadeFile }) {
           <Text style={s.small}>{zip ? `${plural(file.files.length, 'file')} inside` : download.name.endsWith('.html') ? 'Opens in any browser' : 'Text file'}</Text>
         </View>
       </View>
-      <Button label={Platform.OS === 'web' ? 'Download' : 'Save or share'} icon="download-outline" kind="primary" testID="download-file" accessibilityLabel={`Download ${download.name}`} onPress={save} />
+      <Button label={Platform.OS === 'web' ? 'Download' : 'Save or share'} icon="download-outline" kind="primary" testID="download-file" accessibilityLabel={`Download ${download.name}`} disabled={busy} onPress={() => void save(() => saveFile(download))} />
+      {isDocument(file.files) ? (
+        <View style={{ flexDirection: 'row', gap: space.m }}>
+          <View style={{ flex: 1 }}>
+            <Button label="PDF" icon="document-outline" testID="download-pdf" accessibilityLabel="Save as PDF" disabled={busy} onPress={() => void save(pdf)} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button label="Word" icon="document-text-outline" testID="download-word" accessibilityLabel="Download as Word" disabled={busy} onPress={() => void save(async () => saveFile(toWord(file.files[0])))} />
+          </View>
+        </View>
+      ) : null}
+      {hint ? <Text style={s.small}>{hint}</Text> : null}
       <ErrorText>{problem}</ErrorText>
     </View>
   );

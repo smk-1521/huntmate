@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDocument } from '../domain/document';
 import { checkFiles, toDownload } from '../domain/files';
 import { dueFollowUps, followUpStatus, isOpen, silentDays } from '../domain/followups';
 import { addApplication, changeStage, findDuplicate, logFollowUp, saveDraft } from '../domain/operations';
@@ -96,14 +97,14 @@ export const TOOLS: AnyTool[] = [
   }),
   read({
     name: FILE_TOOL,
-    description: 'Make a real file the user can download with one tap. The only way to give them a file. Several files become one ZIP. Text files only: html, md, csv, txt, json, svg or code.',
+    description: 'Make a real file the user can download with one tap. The only way to give them a file. Several files become one ZIP. Text files only: html, md, csv, txt, json, svg or code. One html file can also be saved as PDF or Word from its card.',
     schema: z.strictObject({
       title: z.string().trim().min(1).max(80).describe('Short name for the whole thing'),
       files: z.array(z.strictObject({ path: z.string().trim().min(3).max(120).describe('Such as react-guide.html or src/App.jsx'), content: z.string().max(40_000).describe('The complete content, never a placeholder') })).min(1).max(12),
     }),
     run: (input) => {
       const files = checkFiles(input.files);
-      return { created: toDownload(input.title, files).name, contains: files.map((f) => f.path), note: 'A Download button is now on their screen. Say in one or two sentences what is inside. Do not repeat the content.' };
+      return { created: toDownload(input.title, files).name, contains: files.map((f) => f.path), note: 'A Download button is now on their screen. Say in one or two sentences what is inside. Do not repeat the content.', ...(isDocument(files) ? { also: 'The card has PDF and Word buttons for this file' } : {}) };
     },
   }),
   write({

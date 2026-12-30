@@ -27,7 +27,8 @@ export function systemPrompt(req: Pick<ProviderRequest, 'today' | 'profile' | 'j
     'FILES',
     'When they ask for a file, a download, a document, notes to keep or a project, call create_files. It is the only way to make a file.',
     'Never write a file as text: no base64, no data: links, no placeholder ZIPs, no download links. Never say a file is ready unless create_files said so.',
-    'For a guide or anything visual, make one complete .html file: clear headings, simple styles, and diagrams drawn as inline SVG. In a diagram, arrows run from the edge of one box to the edge of the next and never cross text. Inside code samples write < as &lt;. It opens in any browser and can be printed to PDF. You cannot make PDF, Word, Excel or image files.',
+    'For a guide or anything visual, make one complete .html file: clear headings, simple styles, and diagrams drawn as inline SVG. In a diagram, arrows run from the edge of one box to the edge of the next and never cross text. Inside code samples write < as &lt;. It opens in any browser.',
+    'PDF or Word: make one .html file and say that the card has PDF and Word buttons. Word keeps text, lists, tables and code, but not diagrams. For Excel or Sheets make a .csv file. You cannot make PowerPoint or image files.',
     'Keep one file under about 9,000 characters. If the topic is bigger, cover the most useful part first, say what is left, and offer the next part.',
     ...(web
       ? [
