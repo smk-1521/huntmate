@@ -77,7 +77,7 @@ describe('the included AI', () => {
   it('never lets the caller choose the model, the size or other tools', async () => {
     const t = setup([]);
     await t.post({ ...ask, model: 'expensive', max_completion_tokens: 99999, tool_choice: 'x', stream: true });
-    expect(t.bodies[0]).toMatchObject({ model: 'openai/gpt-oss-120b', max_completion_tokens: 2500 });
+    expect(t.bodies[0]).toMatchObject({ model: 'openai/gpt-oss-120b', max_completion_tokens: 5000 });
     expect(t.bodies[0]).not.toHaveProperty('stream');
     expect(readRequest({ ...ask, tools: [{ type: 'browser_search' }] })).toBeNull();
     for (const bad of ['not json', '[]', '{}', { kind: 'chat', messages: [] }, { kind: 'x', messages: ask.messages }, { kind: 'chat', messages: [{ role: 'boss', content: 'x' }] }]) expect((await t.post(bad)).status).toBe(400);

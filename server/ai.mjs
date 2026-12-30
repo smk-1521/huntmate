@@ -23,6 +23,12 @@ const TIMEOUT_MS = 27_000; // leaves room for a second model inside the 60 secon
 const reply = (status, body, headers = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } });
 const stop = (status, code, headers) => reply(status, { error: code }, headers);
 
+/** Groq counts the question and the room kept for the answer together, and the free plan allows 8,000 a minute. */
+function answerRoom(messages, tools) {
+  const asked = Math.ceil((JSON.stringify(messages).length + JSON.stringify(tools).length) / 3.8);
+  return Math.max(1500, Math.min(5000, 7600 - asked));
+}
+
 /** Picks out only what a chat needs. The caller can never choose the model, the size of an answer, or other tools. */
 export function readRequest(body) {
   if (!body || typeof body !== 'object' || !['chat', 'search'].includes(body.kind)) return null;
@@ -41,7 +47,7 @@ export function readRequest(body) {
   const tools = Array.isArray(body.tools) ? body.tools : [];
   if (tools.length > MAX_TOOLS || tools.some((t) => t?.type !== 'function')) return null;
   // The person wrote last, so this starts a question. Otherwise the AI is still working on one.
-  return { kind: 'chat', question: messages.at(-1).role === 'user', request: { messages, max_completion_tokens: 2500, ...(tools.length ? { tools } : {}) } };
+  return { kind: 'chat', question: messages.at(-1).role === 'user', request: { messages, max_completion_tokens: answerRoom(messages, tools), ...(tools.length ? { tools } : {}) } };
 }
 
 export function createHandlers({ key, fetchFn = fetch }) {

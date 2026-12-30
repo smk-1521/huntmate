@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { removeFakeFile } from '../../domain/files';
 import { isWebUrl } from '../../domain/markdown';
+import { FILE_TOOL } from '../tools';
 import type { Message, Provider, WebResult } from '../types';
 import { systemPrompt } from './anthropic';
 
@@ -35,7 +37,36 @@ export function recentMessages(messages: Message[]): Message[] {
   const from = (keep: number) => starts[Math.max(0, starts.length - keep)] ?? 0;
   const full = from(FULL_QUESTIONS);
   const older = messages.slice(from(REMEMBERED_QUESTIONS), full).filter((m) => m.role === 'user' || (m.role === 'assistant' && m.text && !m.toolCalls.length));
-  return [...older, ...messages.slice(full)];
+  return shorten([...older, ...messages.slice(full)]);
+}
+
+const LONG_ANSWER = 2500;
+const FILE_MEMORY = 6000;
+/** Long answers and finished files would fill the small free limit, so the AI is reminded of them in short. */
+function shorten(messages: Message[]): Message[] {
+  const lastFile = messages.findLastIndex((m) => m.role === 'assistant' && m.toolCalls.some((c) => c.name === FILE_TOOL));
+  const newQuestion = messages.at(-1)?.role === 'user';
+  const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[shortened]` : text);
+  return messages.map((m, i) => {
+    if (m.role !== 'assistant') return m;
+    return {
+      ...m,
+      text: cut(m.text, LONG_ANSWER),
+      toolCalls: m.toolCalls.map((c) => {
+        const files = c.name === FILE_TOOL && (c.input as { files?: { path: string; content: string }[] })?.files;
+        if (!Array.isArray(files)) return c;
+        // "Now change the colours" needs the newest file. Nothing else does.
+        const max = i === lastFile && newQuestion ? Math.floor(FILE_MEMORY / files.length) : 0;
+        return { ...c, input: { ...(c.input as object), files: files.map((f) => ({ ...f, content: max ? cut(String(f.content), max) : '[already saved for the user]' })) } };
+      }),
+    };
+  });
+}
+
+/** Groq counts the question and the room kept for the answer together, and the free plan allows 8,000 a minute. */
+export function answerRoom(messages: unknown, tools: unknown): number {
+  const asked = Math.ceil((JSON.stringify(messages).length + JSON.stringify(tools ?? []).length) / 3.8);
+  return Math.max(1500, Math.min(5000, 7600 - asked));
 }
 
 /** Our message list in the OpenAI shape that Groq uses. */
@@ -110,7 +141,7 @@ export function createGroqProvider(apiKey: string, fetchFn: typeof fetch = fetch
       headers: async () => ({ authorization: `Bearer ${apiKey}` }),
       body: ({ kind, messages, tools }) =>
         kind === 'chat'
-          ? { model: GROQ_MODEL, max_completion_tokens: 2500, reasoning_effort: 'medium', include_reasoning: false, messages, tools }
+          ? { model: GROQ_MODEL, max_completion_tokens: answerRoom(messages, tools), reasoning_effort: 'medium', include_reasoning: false, messages, tools }
           : { model: GROQ_SEARCH_MODEL, max_completion_tokens: 2000, reasoning_effort: 'low', messages, tools: [{ type: 'browser_search' }], tool_choice: 'required' },
       explain: (res) => explain(res.status),
     },
@@ -156,9 +187,9 @@ export function connect(to: Connection, fetchFn: typeof fetch = fetch, wait: (ms
         messages: [{ role: 'system', content: systemPrompt(req, true) }, ...toChatMessages(recentMessages(req.messages))],
         tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
       });
-      const text = stripMarks(message.content ?? '').trim();
+      const text = removeFakeFile(stripMarks(message.content ?? '').trim());
       // A long answer that got cut off is still useful. A cut-off tool call is not.
-      if (finish_reason === 'length' && !text) throw new Error('The answer was too long and got cut off. Ask for something shorter.');
+      if (finish_reason === 'length' && !text) throw new Error('The answer or file got too long and was cut off. Ask for a shorter one, or for part 1 first.');
       return {
         text: finish_reason === 'length' ? `${text}\n\n(This answer was cut off. Ask me to continue.)` : text,
         toolCalls: finish_reason === 'length' ? [] : (message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, input: parseArguments(c.function.arguments) })),

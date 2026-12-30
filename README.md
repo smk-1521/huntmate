@@ -10,7 +10,7 @@ It came from a real problem: handling many applications at once and losing track
 
 - **Today:** who needs a follow-up, with the number of silent days. Interviews come before plain applications.
 - **Jobs:** every application with its stage, dates, notes and saved draft.
-- **Agent:** ask about your jobs or anything else. It can also search the web and shows its sources. Free with an account, and no key is needed. Lookups run at once. Changes wait for your approval.
+- **Agent:** ask about your jobs or anything else. It can also search the web and shows its sources. Free with an account, and no key is needed. It can make real files to download, such as a study guide or a small code project. Lookups run at once. Changes wait for your approval.
 - **Match:** paste a job description to see which named skills you have and which are missing.
 - **Account (optional):** continue with Google to keep the same list on your phone and computer. Without one, everything stays on the device.
 - **App lock (phone app):** optional. Asks for your fingerprint or phone PIN on opening, and after 30 seconds away.

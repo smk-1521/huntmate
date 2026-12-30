@@ -2,17 +2,20 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccount } from '../account';
 import { lastQuestion } from '../agent/loop';
+import { FILE_TOOL } from '../agent/tools';
 import type { Decision, Message, ToolResult } from '../agent/types';
 import { useAgent } from '../agent/useAgent';
 import { Logo } from '../components/Bars';
-import { plural } from '../components/format';
+import { errorText, plural } from '../components/format';
 import { Markdown } from '../components/Markdown';
 import { Button, ErrorText, IconButton, s, StorageBanner, type IconName } from '../components/ui';
+import { saveFile } from '../data/saveFile';
+import { checkFiles, toDownload, type NewFile } from '../domain/files';
 import { dueFollowUps } from '../domain/followups';
 import { isWebUrl, toPlainText } from '../domain/markdown';
 import { useStore } from '../store';
@@ -21,6 +24,7 @@ import type { TabParams } from './nav';
 
 const DONE: Record<string, string> = {
   search_web: 'Searched the web',
+  create_files: 'Made a file',
   list_applications: 'Checked your job list',
   get_due_followups: 'Checked which follow-ups are due',
   get_stats: 'Counted your applications',
@@ -82,6 +86,45 @@ function CopyAction({ text, label, testID }: { text: string; label: string; test
   return <SmallAction testID={testID} icon={copied ? 'checkmark' : 'copy-outline'} text={copied ? 'Copied' : 'Copy'} label={label} onPress={() => void Clipboard.setStringAsync(text).then(() => setCopied(true), () => undefined)} />;
 }
 
+type MadeFile = { title: string; files: NewFile[] };
+
+/** Finds the content the AI wrote for a file it just made. */
+function madeFile(messages: Message[], index: number, callId: string): MadeFile | null {
+  const before = messages[index - 1];
+  const input = before?.role === 'assistant' ? before.toolCalls.find((c) => c.id === callId)?.input : null;
+  const made = input as MadeFile | null | undefined;
+  try {
+    return made ? { title: made.title, files: checkFiles(made.files) } : null;
+  } catch {
+    return null;
+  }
+}
+
+function FileCard({ file }: { file: MadeFile }) {
+  const [problem, setProblem] = useState('');
+  const download = useMemo(() => toDownload(file.title, file.files), [file]);
+  const zip = file.files.length > 1;
+  const save = () => {
+    setProblem('');
+    saveFile(download).catch((e) => setProblem(`Could not save the file: ${errorText(e)}`));
+  };
+  return (
+    <View style={[s.surface, { padding: space.l, gap: space.m }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+        <Ionicons name={zip ? 'folder-open-outline' : 'document-text-outline'} size={28} color={color.ink} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.strong} numberOfLines={2}>
+            {download.name}
+          </Text>
+          <Text style={s.small}>{zip ? `${plural(file.files.length, 'file')} inside` : download.name.endsWith('.html') ? 'Opens in any browser' : 'Text file'}</Text>
+        </View>
+      </View>
+      <Button label={Platform.OS === 'web' ? 'Download' : 'Save or share'} icon="download-outline" kind="primary" testID="download-file" accessibilityLabel={`Download ${download.name}`} onPress={save} />
+      <ErrorText>{problem}</ErrorText>
+    </View>
+  );
+}
+
 function Answer({ text, sources, onRetry }: { text: string; sources: Source[]; onRetry?: () => void }) {
   return (
     <View style={{ gap: space.m }}>
@@ -107,7 +150,7 @@ function Answer({ text, sources, onRetry }: { text: string; sources: Source[]; o
   );
 }
 
-function Bubble({ message, sources, onRetry }: { message: Message; sources: Source[]; onRetry?: () => void }) {
+function Bubble({ message, sources, onRetry, fileFor }: { message: Message; sources: Source[]; onRetry?: () => void; fileFor: (callId: string) => MadeFile | null }) {
   if (message.role === 'user')
     return (
       <View style={{ alignItems: 'flex-end', gap: 2 }}>
@@ -126,6 +169,10 @@ function Bubble({ message, sources, onRetry }: { message: Message; sources: Sour
           <Text style={[s.small, { flexShrink: 1 }]}>{toolLine(r)}</Text>
         </View>
       ))}
+      {message.results.map((r) => {
+        const file = r.name === FILE_TOOL && !r.isError ? fileFor(r.callId) : null;
+        return file ? <FileCard key={`file-${r.callId}`} file={file} /> : null;
+      })}
     </View>
   );
 }
@@ -262,6 +309,7 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
           <Bubble
             key={i}
             message={m}
+            fileFor={(callId) => madeFile(state.messages, i, callId)}
             sources={m.role === 'assistant' ? sourcesBefore(state.messages, i) : []}
             onRetry={canRetry && state.status === 'idle' && i === shown.length - 1 ? tryAgain : undefined}
           />

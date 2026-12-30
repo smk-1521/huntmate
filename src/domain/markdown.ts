@@ -64,6 +64,11 @@ export function parseMarkdown(source: string): Block[] {
       joined = false;
       continue;
     }
+    // A line of dashes only separates parts, and the spacing already does that.
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      joined = false;
+      continue;
+    }
     const heading = line.match(/^#{1,6}\s+(.*)/);
     const item = line.match(/^\s*(?:([-*•])|(\d+[.)]))\s+(.*)/);
     if (!line.trim()) joined = false;

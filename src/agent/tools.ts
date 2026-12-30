@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { checkFiles, toDownload } from '../domain/files';
 import { dueFollowUps, followUpStatus, isOpen, silentDays } from '../domain/followups';
 import { addApplication, changeStage, findDuplicate, logFollowUp, saveDraft } from '../domain/operations';
 import { STAGE_LABEL, isoDateSchema, stageSchema, type Application } from '../domain/types';
@@ -39,6 +40,8 @@ export type ApplicationSummary = ReturnType<typeof summary>;
 const id = z.string().min(1).describe('The id from list_applications or get_due_followups');
 
 export const WEB_TOOL = 'search_web';
+
+export const FILE_TOOL = 'create_files';
 
 export const TOOLS: AnyTool[] = [
   read({
@@ -89,6 +92,18 @@ export const TOOLS: AnyTool[] = [
       const byStage: Record<string, number> = {};
       for (const a of apps) byStage[a.stage] = (byStage[a.stage] ?? 0) + 1;
       return { total: apps.length, by_stage: byStage, due: dueFollowUps(apps, world.today()).length };
+    },
+  }),
+  read({
+    name: FILE_TOOL,
+    description: 'Make a real file the user can download with one tap. The only way to give them a file. Several files become one ZIP. Text files only: html, md, csv, txt, json, svg or code.',
+    schema: z.strictObject({
+      title: z.string().trim().min(1).max(80).describe('Short name for the whole thing'),
+      files: z.array(z.strictObject({ path: z.string().trim().min(3).max(120).describe('Such as react-guide.html or src/App.jsx'), content: z.string().max(40_000).describe('The complete content, never a placeholder') })).min(1).max(12),
+    }),
+    run: (input) => {
+      const files = checkFiles(input.files);
+      return { created: toDownload(input.title, files).name, contains: files.map((f) => f.path), note: 'A Download button is now on their screen. Say in one or two sentences what is inside. Do not repeat the content.' };
     },
   }),
   write({
