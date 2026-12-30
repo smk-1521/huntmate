@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAccount } from '../account';
+import { PRIVACY_URL } from '../components/AccountCard';
 import { Logo, QuietBars, type Bar } from '../components/Bars';
 import { errorText } from '../components/format';
 import { type IconName, s } from '../components/ui';
@@ -18,6 +20,8 @@ const POINTS: { icon: IconName; title: string; text: string }[] = [
   { icon: 'lock-closed-outline', title: 'Your list stays with you', text: 'Jobs are saved on your device. Nothing is shared unless you turn on the AI.' },
 ];
 
+const WITH_ACCOUNT: (typeof POINTS)[number] = { icon: 'sync-outline', title: 'The same list everywhere', text: 'Sign in to keep your jobs safe and see them on your phone and computer. Without an account they stay on this device.' };
+
 function DarkButton({ label, onPress, solid, testID }: { label: string; onPress: () => void; solid?: boolean; testID?: string }) {
   return (
     <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={({ pressed }) => [w.button, solid && { backgroundColor: color.due, borderColor: color.due }, pressed && { opacity: 0.8 }]}>
@@ -27,7 +31,8 @@ function DarkButton({ label, onPress, solid, testID }: { label: string; onPress:
 }
 
 export function WelcomeScreen() {
-  const { profile, setProfile, loadSample, importData, finishWelcome } = useStore();
+  const { profile, applications, setProfile, loadSample, importData, finishWelcome } = useStore();
+  const account = useAccount();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [step, setStep] = useState<'intro' | 'setup' | 'restore'>('intro');
@@ -36,6 +41,18 @@ export function WelcomeScreen() {
   const [backup, setBackup] = useState('');
   const [error, setError] = useState('');
   const wide = width >= 900;
+
+  // After a login, someone with a saved list goes straight in. Someone new gets the short setup.
+  const { user, checked } = account;
+  useEffect(() => {
+    if (!user || !checked) return;
+    if (applications.length || profile.name) finishWelcome();
+    else {
+      setName((n) => n || user.name.slice(0, 120));
+      setStep('setup');
+    }
+    // Runs once per login. Typing a name must not close the setup page.
+  }, [user?.id, checked]);
 
   const finish = () => {
     setProfile({ name: name.trim(), skills });
@@ -68,7 +85,18 @@ export function WelcomeScreen() {
 
   const intro = (
     <View style={{ gap: space.m, marginTop: wide ? 0 : space.xl }}>
-      <DarkButton label="Get started" solid testID="welcome-start" onPress={() => setStep('setup')} />
+      {account.googleReady ? (
+        <>
+          <Pressable testID="welcome-google" accessibilityRole="button" accessibilityLabel="Continue with Google" disabled={account.busy} onPress={() => void account.signIn()} style={({ pressed }) => [w.button, w.google, (pressed || account.busy) && { opacity: 0.8 }]}>
+            <Ionicons name="logo-google" size={20} color={color.ink} />
+            <Text style={s.buttonText}>Continue with Google</Text>
+          </Pressable>
+          {account.error ? <Text style={[s.error, w.error]}>{account.error}</Text> : null}
+          <DarkButton label="Use it without an account" testID="welcome-start" onPress={() => setStep('setup')} />
+        </>
+      ) : (
+        <DarkButton label="Get started" solid testID="welcome-start" onPress={() => setStep('setup')} />
+      )}
       <DarkButton
         label="Look around with sample jobs"
         testID="welcome-sample"
@@ -79,7 +107,7 @@ export function WelcomeScreen() {
       />
       <DarkButton label="I have a backup" testID="welcome-restore" onPress={() => setStep('restore')} />
       <View style={{ gap: space.l, marginTop: space.xl }}>
-        {POINTS.map((p) => (
+        {(account.googleReady ? [...POINTS.slice(0, 2), WITH_ACCOUNT] : POINTS).map((p) => (
           <View key={p.title} style={{ flexDirection: 'row', gap: space.l }}>
             <Ionicons name={p.icon} size={24} color={color.due} style={{ marginTop: 1 }} />
             <View style={{ flex: 1 }}>
@@ -89,6 +117,11 @@ export function WelcomeScreen() {
           </View>
         ))}
       </View>
+      {account.googleReady ? (
+        <Text style={[w.link, { fontSize: 14 }]} accessibilityRole="link" onPress={() => void Linking.openURL(PRIVACY_URL)}>
+          How your data is used
+        </Text>
+      ) : null}
       {Platform.OS === 'web' ? (
         <Text style={[s.small, { color: color.onDarkMuted, marginTop: space.l }]}>
           On an Android phone?{' '}
@@ -108,7 +141,8 @@ export function WelcomeScreen() {
 
   const setup = (
     <View style={{ gap: space.l }}>
-      {back}
+      {user ? null : back}
+      {account.syncError ? <Text style={[s.error, w.error]}>{account.syncError}</Text> : null}
       <Text style={[w.title, { marginTop: 0 }]} accessibilityRole="header">
         A little about you
       </Text>
@@ -150,8 +184,15 @@ export function WelcomeScreen() {
       </Text>
       <Text style={[w.lead, { marginTop: 0 }]}>In the old app, open Settings and tap Copy backup. Then paste it here.</Text>
       <TextInput testID="welcome-backup" accessibilityLabel="Backup text" value={backup} onChangeText={setBackup} multiline autoCapitalize="none" autoCorrect={false} style={[w.input, { height: 180, textAlignVertical: 'top' }]} />
-      {error ? <Text style={[s.error, { color: '#FFB4AB' }]}>{error}</Text> : null}
+      {error ? <Text style={[s.error, w.error]}>{error}</Text> : null}
       <DarkButton label="Restore" solid testID="welcome-restore-go" onPress={restore} />
+    </View>
+  );
+
+  const opening = (
+    <View style={{ gap: space.l, alignItems: 'center', paddingVertical: space.xxl }}>
+      <ActivityIndicator color={color.due} size="large" />
+      <Text style={[s.body, { color: color.onDark }]}>Opening your list</Text>
     </View>
   );
 
@@ -159,7 +200,7 @@ export function WelcomeScreen() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: color.ink }} behavior="padding" enabled={Platform.OS !== 'web'}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[w.page, { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.xxl }, wide && w.wide]}>
         {step === 'intro' || wide ? hero : null}
-        <View style={wide ? { width: 400, justifyContent: 'center' } : null}>{step === 'intro' ? intro : step === 'setup' ? setup : restoreStep}</View>
+        <View style={wide ? { width: 400, justifyContent: 'center' } : null}>{user && !checked ? opening : step === 'intro' ? intro : step === 'setup' ? setup : restoreStep}</View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -173,6 +214,8 @@ const w = StyleSheet.create({
   title: { fontFamily: font.display, fontSize: 40, lineHeight: 43, letterSpacing: -0.8, color: color.onDark, marginTop: space.xl },
   lead: { fontFamily: font.regular, fontSize: 18, lineHeight: 27, color: color.onDarkMuted, marginTop: space.m },
   button: { minHeight: 54, borderRadius: radius.m, borderWidth: 1.5, borderColor: color.darkLine, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.l },
+  google: { flexDirection: 'row', gap: space.m, backgroundColor: color.surface, borderColor: color.surface },
+  error: { color: '#FFB4AB' },
   link: { fontFamily: font.semi, fontSize: 16, color: color.onDark, textDecorationLine: 'underline' },
   input: { fontFamily: font.regular, fontSize: 17, color: color.onDark, backgroundColor: '#1B3E37', borderWidth: 1.5, borderColor: color.darkLine, borderRadius: radius.m, minHeight: 54, paddingHorizontal: space.l, paddingVertical: space.m },
   skill: { minHeight: 44, paddingHorizontal: space.l, justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.darkLine },

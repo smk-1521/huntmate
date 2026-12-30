@@ -12,6 +12,7 @@ It came from a real problem: handling many applications at once and losing track
 - **Jobs:** every application with its stage, dates, notes and saved draft.
 - **Agent:** ask about your jobs or anything else. With a free Groq key it can also search the web and shows its sources. Lookups run at once. Changes wait for your approval.
 - **Match:** paste a job description to see which named skills you have and which are missing.
+- **Account (optional):** continue with Google to keep the same list on your phone and computer. Without one, everything stays on the device.
 - **App lock (phone app):** optional. Asks for your fingerprint or phone PIN on opening, and after 30 seconds away.
 
 It does not apply to jobs or send messages for you. You copy or share the draft yourself.
@@ -54,23 +55,41 @@ flowchart LR
 | At most 8 model turns between approvals | A confused model cannot loop forever and run up a bill |
 | Unknown dates stay unknown | A guessed date would produce a wrong follow-up |
 
+## How accounts and sync work
+
+The app always works from the list on the device, so it is fast and works offline. Accounts use Supabase (Google sign-in and Postgres).
+
+| Decision | Reason |
+|---|---|
+| Row level security on every table | The database refuses rows that are not yours, even if the app has a bug |
+| Three-way merge: device, account, and what both held after the last sync | It can tell "deleted here" from "added on the other device" |
+| Edits to different fields are joined, and an edit beats a delete | Nothing typed is lost because another device was open |
+| A list that could not be read is never synced | An empty screen must not look like deleted jobs |
+| Signing out waits until the newest changes are saved | Otherwise they would be lost with the local copy |
+
+To run your own copy, create a Supabase project, run `supabase/setup.sql` in its SQL editor, turn on Google under Authentication, and put your project URL and publishable key in `src/data/cloud.ts`.
+
 ## Code map
 
 ```
 src/domain/   rules with no UI: dates, follow-ups, skill matching, list changes
 src/agent/    loop.ts (the agent), tools.ts (what it can do), providers/ (basic rules, Groq, Claude)
-src/data/     saving, backup and import, sample data
+src/data/     saving, accounts, backup and import, sample data
 src/screens/  the app screens
-tests/        unit tests, misbehaving-model tests, and agent scenarios
+supabase/     the database tables and privacy rules
+tests/        unit tests, database rule tests on a real Postgres, misbehaving-model tests, and agent scenarios
 ```
 
 ## Privacy
 
-Data stays on the phone unless you add an AI key. Then the chat, your name, your skills and the job records the agent looks up, and its web searches, go to the service the key belongs to: Groq or Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export. The app lock hides the screens. It does not encrypt the saved jobs, which rely on Android's own protection.
+Without an account, jobs stay on the device. With one, your name, email, skills and jobs are stored in Supabase in Mumbai, where only you can read them through the app. The person running the database could technically open it. Signing out clears the device, and Delete my account removes everything. The full text is in `public/privacy.html`.
+
+Nothing goes to an AI unless you add a key. Then the chat, your name, your skills and the job records the agent looks up, and its web searches, go to the service the key belongs to: Groq or Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export. The app lock hides the screens. It does not encrypt the saved jobs, which rely on Android's own protection.
 
 ## Known limits
 
 - The user brings their own API key. A public release should call the AI through a server that holds the key, checks who is calling and limits usage.
+- If two devices change the same field of the same job before syncing, the device that syncs last wins.
 - Skill matching compares names from a fixed list. It does not judge experience.
 - There are no reminders while the app is closed yet.
 - The scenarios run against basic mode, so they test the loop and the tools, not how well a model chooses.

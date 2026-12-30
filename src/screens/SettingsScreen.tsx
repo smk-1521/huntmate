@@ -2,6 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
 import { keyKind } from '../agent/providers/pick';
+import { useAccount } from '../account';
+import { AccountCard } from '../components/AccountCard';
 import { errorText, plural } from '../components/format';
 import { Button, ConfirmButton, ErrorText, Field, ScrollScreen, Section, s } from '../components/ui';
 import { parseBackup } from '../data/backup';
@@ -15,7 +17,8 @@ const APP_VERSION: string = require('../../app.json').expo.version;
 type Note = { area: 'lock' | 'key' | 'import' | 'export' | 'data'; text: string; bad?: boolean } | null;
 
 export function SettingsScreen() {
-  const { profile, setProfile, apiKey, setApiKey, importData, exportJson, loadSample, clearAll, applications } = useStore();
+  const { profile, setProfile, apiKey, setApiKey, importData, exportJson, loadSample, clearAll, applications, storageError } = useStore();
+  const { user } = useAccount();
   const lock = useLock();
   const [key, setKey] = useState('');
   const [json, setJson] = useState('');
@@ -82,6 +85,8 @@ export function SettingsScreen() {
         <Field label="Your name" hint="Used to sign follow-up drafts" testID="settings-name" value={profile.name} maxLength={120} onChangeText={(name) => setProfile({ ...profile, name })} autoCapitalize="words" />
       </View>
 
+      <AccountCard />
+
       {LOCK_SUPPORTED ? (
         <Section title="App lock">
           <View style={s.card}>
@@ -145,9 +150,11 @@ export function SettingsScreen() {
         </View>
       </Section>
 
+      {/* Signed in, a cleared list would sync as deleted jobs, so sign out or delete the account instead. */}
+      {!user || storageError ? (
       <Section title="Data on this device">
         <View style={s.card}>
-          {applications.length || profile.skills.length || profile.name ? (
+          {user ? null : applications.length || profile.skills.length || profile.name ? (
             <ConfirmButton
               label="Load sample data"
               question={`This replaces your ${plural(applications.length, 'job')}, name and skills with samples. It cannot be undone.`}
@@ -159,7 +166,7 @@ export function SettingsScreen() {
           )}
           <ConfirmButton
             label="Clear all data"
-            question={`Delete ${plural(applications.length, 'job')}, your name and your skills? This cannot be undone.${apiKey ? ' Your API key stays until you remove it.' : ''}`}
+            question={user ? 'This clears the damaged copy on this device. Your account copy then loads again.' : `Delete ${plural(applications.length, 'job')}, your name and your skills? This cannot be undone.${apiKey ? ' Your API key stays until you remove it.' : ''}`}
             confirmLabel="Delete everything"
             onConfirm={() => {
               clearAll();
@@ -169,6 +176,7 @@ export function SettingsScreen() {
           {show('data')}
         </View>
       </Section>
+      ) : null}
       <Text style={[s.small, { textAlign: 'center', marginTop: space.xl }]}>HuntMate {APP_VERSION}</Text>
     </ScrollScreen>
   );

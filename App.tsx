@@ -11,6 +11,7 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AccountProvider } from './src/account';
 import { Logo } from './src/components/Bars';
 import { IconButton, s, type IconName } from './src/components/ui';
 import { LockProvider } from './src/lock';
@@ -112,9 +113,11 @@ export default function App() {
   return (
     <SafeAreaProvider style={{ backgroundColor: color.bg }}>
       <StoreProvider>
-        <LockProvider>
-          <Root />
-        </LockProvider>
+        <AccountProvider>
+          <LockProvider>
+            <Root />
+          </LockProvider>
+        </AccountProvider>
       </StoreProvider>
     </SafeAreaProvider>
   );
