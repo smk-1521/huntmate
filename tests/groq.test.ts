@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decide, initialState, send } from '../src/agent/loop';
-import { createGroqProvider, GROQ_MODEL, recentMessages } from '../src/agent/providers/groq';
+import { createGroqProvider, findSources, GROQ_MODEL, GROQ_SEARCH_MODEL, recentMessages } from '../src/agent/providers/groq';
 import { keyKind, pickProvider } from '../src/agent/providers/pick';
 import type { Message } from '../src/agent/types';
 import { makeWorld } from './helpers';
@@ -23,11 +23,11 @@ function setup(replies: Fake[]) {
 }
 
 describe('Groq provider', () => {
-  it('looks up jobs, then answers, and strips bold marks', async () => {
+  it('looks up jobs, then answers', async () => {
     const { sent, provider } = setup([calls('get_due_followups', '{}'), words('**Banyan Labs** first.')]);
     const state = await send(initialState, 'What should I do?', provider, makeWorld());
     expect(state).toMatchObject({ status: 'idle' });
-    expect(state.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'Banyan Labs first.' });
+    expect(state.messages.at(-1)).toMatchObject({ role: 'assistant', text: '**Banyan Labs** first.' });
     expect(sent[0]).toMatchObject({ url: 'https://api.groq.com/openai/v1/chat/completions', auth: 'Bearer gsk_test', body: { model: GROQ_MODEL } });
     const [, , assistant, tool] = sent[1].body.messages;
     expect(assistant.tool_calls[0]).toMatchObject({ id: 'c1', type: 'function', function: { name: 'get_due_followups' } });
@@ -79,6 +79,39 @@ describe('Groq provider', () => {
     expect(kept.slice(2)).toEqual(['2', '3'].flatMap(turn));
     expect(recentMessages(turn('1').slice(0, 1))).toHaveLength(1);
     expect(recentMessages(Array.from({ length: 20 }, (_, i) => turn(String(i))).flat())[0]).toEqual({ role: 'user', text: '12' });
+  });
+
+  it('searches the web with a second model and passes the result on', async () => {
+    const { sent, provider } = setup([
+      calls('search_web', '{"query":"Banyan funding"}'),
+      { json: { choices: [{ finish_reason: 'stop', message: { content: 'Banyan raised money【1†L2-L3】. https://news.example.com/banyan', executed_tools: [{ search_results: { results: [{ title: 'Banyan', url: 'https://banyan.example/about' }, { title: 'bad', url: 'javascript:alert(1)' }] } }] } }] } },
+      words('They raised money.'),
+    ]);
+    const state = await send(initialState, 'Tell me about Banyan', provider, makeWorld());
+    expect(sent[0].body.tools.map((t: any) => t.function.name)).toContain('search_web');
+    expect(sent[1].body).toMatchObject({ model: GROQ_SEARCH_MODEL, tools: [{ type: 'browser_search' }], tool_choice: 'required' });
+    const tool = state.messages[2];
+    if (tool.role !== 'tool') throw new Error('expected a tool result');
+    expect(JSON.parse(tool.results[0].output)).toEqual({
+      answer: 'Banyan raised money. https://news.example.com/banyan',
+      sources: [{ title: 'Banyan', url: 'https://banyan.example/about' }, { title: 'news.example.com', url: 'https://news.example.com/banyan' }],
+    });
+  });
+
+  it('keeps answering when the web search fails', async () => {
+    const { provider } = setup([calls('search_web', '{"query":"x y"}'), { status: 413 }, words('I could not check that live.')]);
+    const state = await send(initialState, 'x', provider, makeWorld());
+    expect(state).toMatchObject({ status: 'idle' });
+    expect(state.messages[2]).toMatchObject({ results: [{ isError: true }] });
+  });
+
+  it('keeps a long answer that was cut off', async () => {
+    const { provider } = setup([{ json: { choices: [{ finish_reason: 'length', message: { content: 'Half an answer' } }] } }]);
+    expect((await send(initialState, 'x', provider, makeWorld())).messages.at(-1)).toMatchObject({ text: expect.stringMatching(/^Half an answer[\s\S]*cut off/) });
+  });
+
+  it('never treats other text as a link', () => {
+    expect(findSources({ url: 'file:///etc/passwd' }, 'no links')).toEqual([]);
   });
 
   it('tells the model how many jobs there are', async () => {

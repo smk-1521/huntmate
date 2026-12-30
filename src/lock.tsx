@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Modal, Text, View } from 'react-native';
+import { Logo } from './components/Bars';
 import { Button, s } from './components/ui';
 import { authenticate, loadLockEnabled, saveLockEnabled, type AuthResult } from './data/lockStorage';
 import { comeBack, isCovered, leave, needsUnlock, startLock, type LockState } from './domain/lock';
@@ -84,14 +85,15 @@ export function LockProvider({ children }: { children: ReactNode }) {
 
 function LockScreen({ locked, failed, onUnlock }: { locked: boolean; failed: boolean; onUnlock: () => void }) {
   return (
-    <View style={[s.screen, { alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.l, backgroundColor: color.bg }]}>
-      <Text style={s.h1} accessibilityRole="header">
+    <View style={[s.screen, { alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.l, backgroundColor: color.ink }]}>
+      <Logo size={56} light />
+      <Text style={[s.h1, { color: color.onDark }]} accessibilityRole="header">
         HuntMate
       </Text>
       {locked ? (
         <>
-          <Text style={[s.body, { textAlign: 'center' }]}>{failed ? 'Not unlocked. Try again to see your jobs.' : 'Use your fingerprint or phone PIN to see your jobs.'}</Text>
-          <Button label="Unlock" kind="primary" testID="unlock" onPress={onUnlock} />
+          <Text style={[s.body, { textAlign: 'center', color: color.onDarkMuted }]}>{failed ? 'Not unlocked. Try again to see your jobs.' : 'Use your fingerprint or phone PIN to see your jobs.'}</Text>
+          <Button label="Unlock" testID="unlock" onPress={onUnlock} />
         </>
       ) : null}
     </View>

@@ -1,12 +1,18 @@
+import { BricolageGrotesque_700Bold } from '@expo-google-fonts/bricolage-grotesque/700Bold';
+import { Figtree_400Regular } from '@expo-google-fonts/figtree/400Regular';
+import { Figtree_500Medium } from '@expo-google-fonts/figtree/500Medium';
+import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
+import { Figtree_700Bold } from '@expo-google-fonts/figtree/700Bold';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { DefaultTheme, NavigationContainer, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import type { ComponentProps } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { s } from './src/components/ui';
+import { Logo } from './src/components/Bars';
+import { IconButton, s, type IconName } from './src/components/ui';
 import { LockProvider } from './src/lock';
 import { AgentScreen } from './src/screens/AgentScreen';
 import { JobDetailScreen } from './src/screens/JobDetailScreen';
@@ -16,8 +22,9 @@ import { MatchScreen } from './src/screens/MatchScreen';
 import type { RootParams, TabParams } from './src/screens/nav';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
+import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { StoreProvider, useStore } from './src/store';
-import { color, MAX_WIDTH, TOUCH } from './src/theme';
+import { color, font, MAX_WIDTH } from './src/theme';
 
 const Stack = createNativeStackNavigator<RootParams>();
 const Tab = createBottomTabNavigator<TabParams>();
@@ -27,26 +34,16 @@ const navTheme = {
   colors: { ...DefaultTheme.colors, primary: color.ink, background: color.bg, card: color.surface, text: color.ink, border: color.line, notification: color.due },
 };
 
-const ICONS: Record<keyof TabParams, ComponentProps<typeof Ionicons>['name']> = {
-  Today: 'today-outline',
-  Jobs: 'briefcase-outline',
-  Agent: 'chatbubble-outline',
-  Match: 'git-compare-outline',
+const ICONS: Record<keyof TabParams, [IconName, IconName]> = {
+  Today: ['today-outline', 'today'],
+  Jobs: ['briefcase-outline', 'briefcase'],
+  Agent: ['sparkles-outline', 'sparkles'],
+  Match: ['git-compare-outline', 'git-compare'],
 };
 
 function SettingsButton() {
   const nav = useNavigation();
-  return (
-    <Pressable
-      testID="open-settings"
-      accessibilityRole="button"
-      accessibilityLabel="Settings"
-      onPress={() => nav.navigate('Settings')}
-      style={{ width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center', marginRight: 4 }}
-    >
-      <Ionicons name="settings-outline" size={22} color={color.ink} />
-    </Pressable>
-  );
+  return <IconButton icon="settings-outline" label="Settings" testID="open-settings" onPress={() => nav.navigate('Settings')} />;
 }
 
 function Tabs() {
@@ -56,18 +53,19 @@ function Tabs() {
       screenOptions={({ route }) => ({
         headerRight: () => <SettingsButton />,
         headerTitleAlign: 'left',
-        headerTitleStyle: { fontWeight: '800', fontSize: 20 },
+        headerTitleStyle: { fontFamily: font.display, fontSize: 24 },
+        headerStyle: { backgroundColor: color.bg },
         headerShadowVisible: false,
         tabBarActiveTintColor: color.ink,
         tabBarInactiveTintColor: color.muted,
         tabBarLabelPosition: 'below-icon',
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
+        tabBarLabelStyle: { fontFamily: font.semi, fontSize: 12 },
         tabBarHideOnKeyboard: true,
-        tabBarStyle: { height: 72 + insets.bottom, paddingTop: 6 },
-        tabBarIcon: ({ color: tint, size }) => <Ionicons name={ICONS[route.name]} size={size} color={tint} />,
+        tabBarStyle: { height: 68 + insets.bottom, paddingTop: 6, borderTopColor: color.line, elevation: 0 },
+        tabBarIcon: ({ color: tint, focused }) => <Ionicons name={ICONS[route.name][focused ? 1 : 0]} size={23} color={tint} />,
       })}
     >
-      <Tab.Screen name="Today" component={TodayScreen} />
+      <Tab.Screen name="Today" component={TodayScreen} options={{ headerShown: false }} />
       <Tab.Screen name="Jobs" component={JobsScreen} />
       <Tab.Screen name="Agent" component={AgentScreen} />
       <Tab.Screen name="Match" component={MatchScreen} />
@@ -76,37 +74,48 @@ function Tabs() {
 }
 
 function Root() {
-  const { ready } = useStore();
+  const { ready, welcomed } = useStore();
   if (!ready) {
     return (
       <View style={[s.screen, { alignItems: 'center', justifyContent: 'center' }]}>
-        <Text style={s.body}>Loading your jobs</Text>
+        <Logo />
       </View>
     );
   }
+  if (!welcomed) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <WelcomeScreen />
+      </>
+    );
+  }
   return (
+    <View style={{ flex: 1, width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center' }}>
+    <StatusBar style="dark" />
     <NavigationContainer theme={navTheme}>
-      <Stack.Navigator screenOptions={{ headerTitleStyle: { fontWeight: '800' }, headerShadowVisible: false }}>
+      <Stack.Navigator screenOptions={{ headerTitleStyle: { fontFamily: font.bold, fontSize: 18 }, headerStyle: { backgroundColor: color.bg }, headerShadowVisible: false }}>
         <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false, title: 'HuntMate' }} />
-        <Stack.Screen name="JobDetail" component={JobDetailScreen} options={{ title: 'Job' }} />
+        <Stack.Screen name="JobDetail" component={JobDetailScreen} options={{ title: '' }} />
         <Stack.Screen name="JobForm" component={JobFormScreen} options={{ title: 'Add a job' }} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
+    </View>
   );
 }
 
 export default function App() {
+  const [loaded, fontError] = useFonts({ BricolageGrotesque_700Bold, Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
+  // If a font cannot load, the app still opens with the phone's own font.
+  if (!loaded && !fontError) return <View style={{ flex: 1, backgroundColor: color.bg }} />;
   return (
     <SafeAreaProvider style={{ backgroundColor: color.bg }}>
-      <StatusBar style="dark" />
-      <View style={{ flex: 1, width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center' }}>
-        <StoreProvider>
-          <LockProvider>
-            <Root />
-          </LockProvider>
-        </StoreProvider>
-      </View>
+      <StoreProvider>
+        <LockProvider>
+          <Root />
+        </LockProvider>
+      </StoreProvider>
     </SafeAreaProvider>
   );
 }

@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Platform, Text, View } from 'react-native';
+import { Linking, Platform, Text, View } from 'react-native';
 import { keyKind } from '../agent/providers/pick';
 import { errorText, plural } from '../components/format';
 import { Button, ConfirmButton, ErrorText, Field, ScrollScreen, Section, s } from '../components/ui';
@@ -9,6 +9,8 @@ import { LOCK_SUPPORTED } from '../data/lockStorage';
 import { useLock } from '../lock';
 import { useStore } from '../store';
 import { space } from '../theme';
+
+const APP_VERSION: string = require('../../app.json').expo.version;
 
 type Note = { area: 'lock' | 'key' | 'import' | 'export' | 'data'; text: string; bad?: boolean } | null;
 
@@ -76,23 +78,29 @@ export function SettingsScreen() {
 
   return (
     <ScrollScreen>
-      <Field label="Your name" hint="Used to sign follow-up drafts" testID="settings-name" value={profile.name} maxLength={120} onChangeText={(name) => setProfile({ ...profile, name })} autoCapitalize="words" />
+      <View style={s.card}>
+        <Field label="Your name" hint="Used to sign follow-up drafts" testID="settings-name" value={profile.name} maxLength={120} onChangeText={(name) => setProfile({ ...profile, name })} autoCapitalize="words" />
+      </View>
 
       {LOCK_SUPPORTED ? (
         <Section title="App lock">
+          <View style={s.card}>
           <Text style={s.small}>
             {lock.enabled ? 'On. ' : 'Off. '}
             When it is on, HuntMate asks for your fingerprint or phone PIN when you open it, and after 30 seconds away. Your phone does the check. HuntMate never sees your fingerprint.
           </Text>
           <Button label={lock.enabled ? 'Turn off app lock' : 'Turn on app lock'} testID="toggle-lock" onPress={toggleLock} />
           {show('lock')}
+          </View>
         </Section>
       ) : null}
 
-      <Section title="AI for the agent">
+      <Section title="AI assistant">
+        <View style={s.card}>
         <Text style={s.small}>
-          Optional. Without a key the agent runs in basic mode. Add a free Groq key (starts with gsk_), or a Claude key that is billed to your own account (starts with sk-ant-).{' '}
-          {Platform.OS === 'web' ? 'The key is kept until you refresh this page.' : "The key is stored in this device's secure store."} Your questions, name, skills and the job records it looks up go to that service.
+          {apiKey
+            ? 'Your questions, name, skills, web searches and the job records it looks up go to this service.'
+            : 'Turn on a real AI that can answer anything and search the web. It needs a free key from Groq. No card is needed.'}
         </Text>
         {apiKey ? (
           <>
@@ -101,17 +109,20 @@ export function SettingsScreen() {
           </>
         ) : (
           <>
-            <Field label="API key" testID="api-key-input" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" />
-            <Button label="Save key" disabled={!key.trim()} onPress={() => saveKey(key.trim())} />
+            <Button label="Get a free key" icon="open-outline" onPress={() => void Linking.openURL('https://console.groq.com/keys')} />
+            <Field label="Paste your key" hint={`Starts with gsk_. A Claude key (sk-ant-) also works and is billed to you. ${Platform.OS === 'web' ? 'The key is kept until you refresh this page.' : 'It is kept in this phone\'s secure storage.'}`} testID="api-key-input" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} autoComplete="off" />
+            <Button label="Save key" kind="primary" disabled={!key.trim()} onPress={() => saveKey(key.trim())} />
           </>
         )}
         {note?.area === 'key' && note.text === 'Key saved' ? null : show('key')}
+        </View>
       </Section>
 
       <Section title="Import a backup">
+        <View style={s.card}>
         <Field
           label="Backup text"
-          hint="Jobs already in your list are left as they are"
+          hint="Paste a backup you copied before. Jobs already in your list are left as they are."
           testID="import-input"
           placeholder="Paste the backup JSON here"
           value={json}
@@ -123,16 +134,19 @@ export function SettingsScreen() {
         />
         <Button label="Import" accessibilityLabel="Import backup" testID="import-button" disabled={!json.trim()} onPress={runImport} />
         {show('import')}
+        </View>
       </Section>
 
       <Section title="Export a backup">
+        <View style={s.card}>
         <Text style={s.small}>Copies your jobs, name and skills as JSON. Your API key is never included.</Text>
         <Button label="Copy backup" onPress={runExport} />
         {show('export')}
+        </View>
       </Section>
 
       <Section title="Data on this device">
-        <View style={{ gap: space.m }}>
+        <View style={s.card}>
           {applications.length || profile.skills.length || profile.name ? (
             <ConfirmButton
               label="Load sample data"
@@ -155,6 +169,7 @@ export function SettingsScreen() {
           {show('data')}
         </View>
       </Section>
+      <Text style={[s.small, { textAlign: 'center', marginTop: space.xl }]}>HuntMate {APP_VERSION}</Text>
     </ScrollScreen>
   );
 }

@@ -1,8 +1,9 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { Stage } from '../domain/types';
 
 export type TabParams = {
   Today: undefined;
-  Jobs: undefined;
+  Jobs: { stage?: Stage } | undefined;
   Agent: { prompt?: string } | undefined;
   Match: undefined;
 };

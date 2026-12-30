@@ -2,6 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useLayoutEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { errorText } from '../components/format';
+import { DateField } from '../components/DateField';
 import { Button, Chip, ErrorText, Field, ScrollScreen, s } from '../components/ui';
 import { addApplication, editApplication } from '../domain/operations';
 import { applicationSchema, STAGE_LABEL, STAGES, type Stage } from '../domain/types';
@@ -60,10 +61,10 @@ export function JobFormScreen({ route, navigation }: NativeStackScreenProps<Root
   };
 
   return (
-    <ScrollScreen>
-      <View style={{ gap: space.l }}>
-        <Field label="Company" testID="job-company" value={form.company} onChangeText={set('company')} error={errors.company} autoCapitalize="words" />
-        <Field label="Role" testID="job-role" value={form.role} onChangeText={set('role')} error={errors.role} autoCapitalize="words" />
+    <ScrollScreen footer={<><ErrorText>{errors.form}</ErrorText><Button label={id ? 'Save changes' : 'Save job'} accessibilityLabel="Save job" kind="primary" testID="job-save" onPress={save} /></>}>
+      <View style={{ gap: space.xl }}>
+        <Field label="Company" testID="job-company" placeholder="Where you applied" value={form.company} onChangeText={set('company')} error={errors.company} autoCapitalize="words" />
+        <Field label="Role" testID="job-role" placeholder="Job title in the advert" value={form.role} onChangeText={set('role')} error={errors.role} autoCapitalize="words" />
         <View style={{ gap: space.s }}>
           <Text style={s.label}>Stage</Text>
           <View style={s.wrap}>
@@ -72,57 +73,37 @@ export function JobFormScreen({ route, navigation }: NativeStackScreenProps<Root
             ))}
           </View>
         </View>
-        <View style={{ gap: space.s }}>
-          <Field
-            label="Applied on"
-            hint="Year-month-day, for example 2026-12-05"
-            testID="job-date"
-            placeholder={unknownDate ? 'Date not known' : 'YYYY-MM-DD'}
-            value={form.appliedOn}
-            onChangeText={(v) => {
-              setUnknownDate(false);
-              set('appliedOn')(v);
-            }}
-            error={errors.appliedOn}
-            autoCorrect={false}
-            maxLength={10}
-          />
-          <View style={s.wrap}>
-            <Chip
-              label="Today"
-              accessibilityLabel="Applied today"
-              selected={form.appliedOn === today}
-              onPress={() => {
-                setUnknownDate(false);
-                set('appliedOn')(today);
-              }}
-            />
-            <Chip
-              label="Don't remember"
-              selected={unknownDate}
-              onPress={() => {
-                setUnknownDate(true);
-                set('appliedOn')('');
-              }}
-            />
-          </View>
-        </View>
-        <Field
-          label="Last contact (optional)"
-          hint="The last reply, interview or follow-up, as year-month-day"
-          testID="job-last-contact"
-          placeholder="YYYY-MM-DD"
-          value={form.lastContactOn}
-          onChangeText={set('lastContactOn')}
-          error={errors.lastContactOn}
-          autoCorrect={false}
-          maxLength={10}
+        <DateField
+          label="Applied on"
+          testID="job-date"
+          value={form.appliedOn}
+          max={today}
+          placeholder={unknownDate ? 'Date not known' : 'Choose a date'}
+          error={errors.appliedOn}
+          emptyLabel="Don't remember"
+          onChange={(v) => {
+            setUnknownDate(false);
+            set('appliedOn')(v);
+          }}
+          onEmpty={() => {
+            setUnknownDate(true);
+            set('appliedOn')('');
+          }}
         />
-        <Field label="Location (optional)" value={form.location} onChangeText={set('location')} error={errors.location} />
-        <Field label="Source (optional)" hint="Where you found it, such as Naukri or a friend" value={form.source} onChangeText={set('source')} error={errors.source} />
-        <Field label="Notes (optional)" value={form.notes} onChangeText={set('notes')} error={errors.notes} multiline />
-        <ErrorText>{errors.form}</ErrorText>
-        <Button label="Save" accessibilityLabel="Save job" kind="primary" testID="job-save" onPress={save} />
+        <DateField
+          label="Last reply or interview"
+          testID="job-last-contact"
+          value={form.lastContactOn}
+          max={today}
+          placeholder="None yet"
+          error={errors.lastContactOn}
+          emptyLabel="None yet"
+          onChange={set('lastContactOn')}
+          onEmpty={() => set('lastContactOn')('')}
+        />
+        <Field label="Location" placeholder="Optional" value={form.location} onChangeText={set('location')} error={errors.location} />
+        <Field label="Where you found it" placeholder="Optional, such as Naukri or a friend" value={form.source} onChangeText={set('source')} error={errors.source} />
+        <Field label="Notes" placeholder="Optional: contact names, salary, what was said" value={form.notes} onChangeText={set('notes')} error={errors.notes} multiline />
       </View>
     </ScrollScreen>
   );

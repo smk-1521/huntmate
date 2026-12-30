@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { mergeApplications, type AppData } from './data/backup';
 import { SAMPLE_DATA } from './data/sample';
-import { loadApiKey, loadData, saveApiKey, saveData } from './data/storage';
+import { loadApiKey, loadData, loadWelcomed, saveApiKey, saveData, saveWelcomed } from './data/storage';
 import type { AgentWorld } from './agent/types';
 import { todayLocal } from './domain/dates';
 import type { Application, Profile } from './domain/types';
@@ -16,6 +16,9 @@ type Store = {
   applications: Application[];
   profile: Profile;
   apiKey: string;
+  /** False only for someone new, so an update never shows the welcome page to people who already have jobs. */
+  welcomed: boolean;
+  finishWelcome: () => void;
   setApplications: (next: Application[] | ((prev: Application[]) => Application[])) => void;
   setProfile: (p: Profile) => void;
   setApiKey: (key: string) => Promise<void>;
@@ -33,6 +36,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [apiKey, setKey] = useState('');
+  const [welcomed, setWelcomed] = useState(true);
   const [today, setToday] = useState(todayLocal());
   // The agent reads and writes between renders, so it needs the latest data, not a captured copy.
   const latest = useRef<AppData>(EMPTY);
@@ -54,6 +58,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setData(result.data);
         }
       } else setStorageError(`Saved data could not be read, so new changes will not be saved. Clear all data in Settings to start again. (${result.error})`);
+      const known = !result.ok || !!result.data?.applications.length || !!result.data?.profile.name;
+      setWelcomed(known || (await loadWelcomed()));
       try {
         setKey(await loadApiKey());
       } catch {
@@ -84,7 +90,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const value: Store = {
-    ready, storageError, today, apiKey, world, setApplications,
+    ready, storageError, today, apiKey, world, setApplications, welcomed,
+    finishWelcome: () => {
+      setWelcomed(true);
+      void saveWelcomed(true);
+    },
     applications: data.applications,
     profile: data.profile,
     setProfile: (profile) => commit({ ...latest.current, profile }),
@@ -113,6 +123,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     clearAll: () => {
       canSave.current = true;
       commit(EMPTY);
+      setWelcomed(false);
+      void saveWelcomed(false);
     },
     exportJson: () => JSON.stringify(latest.current, null, 2),
   };

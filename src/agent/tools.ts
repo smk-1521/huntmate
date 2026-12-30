@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { dueFollowUps, followUpStatus, isOpen, silentDays } from '../domain/followups';
 import { addApplication, changeStage, findDuplicate, logFollowUp, saveDraft } from '../domain/operations';
 import { STAGE_LABEL, isoDateSchema, stageSchema, type Application } from '../domain/types';
-import type { AgentWorld, ToolSpec } from './types';
+import type { AgentWorld, ToolSpec, WebSearch } from './types';
 
 type Base<S extends z.ZodType> = { name: string; description: string; schema: S };
 /** Read tools only look things up, so they run at once. */
-type ReadTool<S extends z.ZodType> = Base<S> & { kind: 'read'; run: (input: z.infer<S>, world: AgentWorld) => unknown };
+type ReadTool<S extends z.ZodType> = Base<S> & { kind: 'read'; run: (input: z.infer<S>, world: AgentWorld, searchWeb?: WebSearch) => unknown };
 /** Write tools change data, so they must first describe the change in words a person can judge. */
 type WriteTool<S extends z.ZodType> = Base<S> & {
   kind: 'write';
@@ -38,7 +38,18 @@ export type ApplicationSummary = ReturnType<typeof summary>;
 
 const id = z.string().min(1).describe('The id from list_applications or get_due_followups');
 
+export const WEB_TOOL = 'search_web';
+
 export const TOOLS: AnyTool[] = [
+  read({
+    name: WEB_TOOL,
+    description: 'Search the live web. Use it for anything that changes or that you are not sure of: companies, openings, salaries, news, prices, versions, events. Never put private notes or phone numbers in the query.',
+    schema: z.strictObject({ query: z.string().trim().min(2).max(300).describe('A short, specific search in plain words') }),
+    run: (input, world, searchWeb) => {
+      if (!searchWeb) throw new Error('Web search is not available with this AI service');
+      return searchWeb(input.query, world.today());
+    },
+  }),
   read({
     name: 'list_applications',
     description: 'Search the job list. All filters are optional and combine with AND. Results come longest-silent first.',
@@ -145,7 +156,11 @@ export const TOOLS: AnyTool[] = [
 export const findTool = (name: string) => TOOLS.find((t) => t.name === name);
 
 /** The same zod schema checks the input and tells the model what to send, so the two cannot drift apart. */
-export const TOOL_SPECS: ToolSpec[] = TOOLS.map((t) => {
+const ALL_SPECS: ToolSpec[] = TOOLS.map((t) => {
   const { $schema: _drop, ...inputSchema } = z.toJSONSchema(t.schema, { io: 'input' }) as Record<string, unknown>;
   return { name: t.name, description: t.description, inputSchema };
 });
+
+/** The model is told about web search only when the chosen service can do it. */
+export const toolSpecs = (web: boolean): ToolSpec[] => ALL_SPECS.filter((t) => web || t.name !== WEB_TOOL);
+export const TOOL_SPECS = toolSpecs(false);

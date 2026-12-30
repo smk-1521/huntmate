@@ -1,17 +1,23 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
+import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Decision, Message, ToolResult } from '../agent/types';
 import { useAgent } from '../agent/useAgent';
-import { Button, ErrorText, s, StorageBanner } from '../components/ui';
+import { Logo } from '../components/Bars';
+import { Markdown } from '../components/Markdown';
+import { Button, ErrorText, IconButton, s, StorageBanner, type IconName } from '../components/ui';
 import { dueFollowUps } from '../domain/followups';
+import { isWebUrl } from '../domain/markdown';
 import { useStore } from '../store';
 import { color, radius, space, TOUCH } from '../theme';
 import type { TabParams } from './nav';
 
 const DONE: Record<string, string> = {
+  search_web: 'Searched the web',
   list_applications: 'Checked your job list',
   get_due_followups: 'Checked which follow-ups are due',
   get_stats: 'Counted your applications',
@@ -33,21 +39,68 @@ function toolLine(r: ToolResult): string {
   return WRITES.includes(r.name) ? 'A change could not be made. Nothing was saved for it.' : 'A lookup did not work';
 }
 
-function Bubble({ message }: { message: Message }) {
-  if (message.role === 'user') return <Text style={[s.body, a.user]}>{message.text}</Text>;
-  if (message.role === 'assistant') {
-    return message.text ? (
-      <Text style={s.body} selectable>
-        {message.text}
-      </Text>
-    ) : null;
+type Source = { title: string; url: string };
+
+/** Links from the web searches made since the last question. */
+function sourcesBefore(messages: Message[], index: number): Source[] {
+  const found: Source[] = [];
+  for (let i = index - 1; i >= 0 && messages[i].role !== 'user'; i--) {
+    const m = messages[i];
+    if (m.role !== 'tool') continue;
+    for (const r of m.results) {
+      if (r.name !== 'search_web' || r.isError) continue;
+      try {
+        for (const src of (JSON.parse(r.output) as { sources: Source[] }).sources) if (isWebUrl(src.url) && !found.some((f) => f.url === src.url)) found.push(src);
+      } catch {
+        // No links to show.
+      }
+    }
   }
+  return found;
+}
+
+function Answer({ text, sources }: { text: string; sources: Source[] }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <View>
+    <View style={{ gap: space.m }}>
+      <Markdown text={text} />
+      {sources.length ? (
+        <View style={s.surface}>
+          {sources.map((src, i) => (
+            <Pressable key={src.url} accessibilityRole="link" accessibilityLabel={`Open source: ${src.title}`} onPress={() => void Linking.openURL(src.url).catch(() => undefined)} style={({ pressed }) => [a.source, i > 0 && s.divider, pressed && { backgroundColor: color.mist }]}>
+              <Ionicons name="globe-outline" size={17} color={color.muted} />
+              <Text style={[s.small, { flex: 1, color: color.ink }]} numberOfLines={1}>
+                {src.title}
+              </Text>
+              <Ionicons name="open-outline" size={16} color={color.muted} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Copy answer"
+        hitSlop={10}
+        onPress={() => void Clipboard.setStringAsync(text).then(() => setCopied(true), () => undefined)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' }}
+      >
+        <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={15} color={color.muted} />
+        <Text style={s.small}>{copied ? 'Copied' : 'Copy'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function Bubble({ message, sources }: { message: Message; sources: Source[] }) {
+  if (message.role === 'user') return <Text style={[s.body, a.user]}>{message.text}</Text>;
+  if (message.role === 'assistant') return message.text ? <Answer text={message.text} sources={sources} /> : null;
+  return (
+    <View style={{ gap: space.xs }}>
       {message.results.map((r) => (
-        <Text key={r.callId} style={s.small}>
-          {toolLine(r)}
-        </Text>
+        <View key={r.callId} style={a.step}>
+          <Ionicons name={r.isError ? 'alert-circle-outline' : r.name === 'search_web' ? 'globe-outline' : 'checkmark-circle-outline'} size={16} color={color.muted} />
+          <Text style={[s.small, { flexShrink: 1 }]}>{toolLine(r)}</Text>
+        </View>
       ))}
     </View>
   );
@@ -91,12 +144,18 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
   };
 
   const firstDue = dueFollowUps(applications, today)[0]?.app.company;
-  const starters = [
-    'What should I do today?',
-    'Who needs a follow-up?',
-    "Who hasn't replied in 7 days?",
-    ...(firstDue ? [`Draft a follow-up to ${firstDue}`] : []),
-    'How is my search going?',
+  const starters: { icon: IconName; text: string }[] = [
+    { icon: 'today-outline', text: 'What should I do today?' },
+    ...(firstDue ? [{ icon: 'create-outline' as const, text: `Draft a follow-up to ${firstDue}` }] : []),
+    ...(service === 'groq'
+      ? [
+          { icon: 'globe-outline' as const, text: 'What do full stack developers with 2 to 3 years earn in Chennai now?' },
+          { icon: 'school-outline' as const, text: 'Ask me one interview question and check my answer' },
+        ]
+      : [
+          { icon: 'hourglass-outline' as const, text: "Who hasn't replied in 7 days?" },
+          { icon: 'stats-chart-outline' as const, text: 'How is my search going?' },
+        ]),
   ];
 
   return (
@@ -108,19 +167,20 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
     >
       <StorageBanner />
       <View style={a.top}>
-        <Text style={[s.small, { flex: 1 }]}>
-          {SERVICE_NOTE[service ?? 'none']}
-        </Text>
-        <Button label={!service ? 'Add free AI' : 'Change'} kind="plain" accessibilityLabel="Change agent mode in Settings" onPress={() => nav.navigate('Settings')} />
-        <Button
-          label="New chat"
-          kind="plain"
-          disabled={busy || empty}
-          onPress={() => {
-            reset();
-            setChoices({});
-          }}
-        />
+        <View style={[a.dot, { backgroundColor: service ? '#2E9E6B' : '#9AAAA4' }]} />
+        <Text style={[s.small, { flex: 1 }]}>{SERVICE_NOTE[service ?? 'none']}</Text>
+        {service ? <IconButton icon="options-outline" label="Change AI in Settings" onPress={() => nav.navigate('Settings')} /> : <Button label="Turn on AI" kind="plain" accessibilityLabel="Turn on AI in Settings" onPress={() => nav.navigate('Settings')} />}
+        {empty ? null : (
+          <IconButton
+            icon="add-circle-outline"
+            label="New chat"
+            disabled={busy}
+            onPress={() => {
+              reset();
+              setChoices({});
+            }}
+          />
+        )}
       </View>
       <ScrollView
         ref={scroll}
@@ -133,25 +193,37 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
       >
         {empty ? (
           <View style={{ gap: space.m }}>
-            <Text style={s.h2} accessibilityRole="header">
-              Ask about your job search
+            <Logo size={44} />
+            <Text style={[s.h1, { marginTop: space.s }]} accessibilityRole="header">
+              {service ? 'Ask me anything' : 'Ask about your job search'}
             </Text>
-            <Text style={s.body}>The agent can look things up and suggest changes. Nothing changes until you approve it.</Text>
+            <Text style={[s.body, { color: color.muted }]}>
+              {service === 'groq'
+                ? 'I know your job list and I can search the web. Nothing in your list changes until you approve it.'
+                : service
+                  ? 'I know your job list. Nothing in it changes until you approve it.'
+                  : 'Basic mode answers a few questions about your list. Turn on the free AI to ask anything and search the web.'}
+            </Text>
             {applications.length === 0 ? <Text style={s.strong}>Your job list is empty here, so answers will be general. Add a job, or import a backup in Settings.</Text> : null}
-            {starters.map((q) => (
-              <Button key={q} label={q} onPress={() => send(q)} />
-            ))}
+            <View style={[s.surface, { marginTop: space.s }]}>
+              {starters.map((q, i) => (
+                <Pressable key={q.text} accessibilityRole="button" onPress={() => send(q.text)} style={({ pressed }) => [a.starter, i > 0 && s.divider, pressed && { backgroundColor: color.mist }]}>
+                  <Ionicons name={q.icon} size={20} color={color.ink} />
+                  <Text style={[s.body, { flex: 1 }]}>{q.text}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         ) : null}
         {state.messages.map((m, i) => (
-          <Bubble key={i} message={m} />
+          <Bubble key={i} message={m} sources={m.role === 'assistant' ? sourcesBefore(state.messages, i) : []} />
         ))}
         {busy && sending ? <Text style={[s.body, a.user]}>{sending}</Text> : null}
         {waiting
           ? state.pending.map((p, i) => {
               const choice = choices[p.callId];
               return (
-                <View key={p.callId} style={[s.surface, a.card]}>
+                <View key={p.callId} style={a.card}>
                   <Text style={s.strong}>{p.title}</Text>
                   <Text style={s.body} selectable>
                     {p.detail}
@@ -180,37 +252,57 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
           : null}
         {waiting && !busy && state.pending.length > 1 ? <Text style={s.small}>Choose for every card. Changes are made after the last choice.</Text> : null}
         {busy ? (
-          <Text style={s.small} accessibilityLiveRegion="polite">
-            Working on it
-          </Text>
+          <View style={a.step} accessibilityLiveRegion="polite">
+            <ActivityIndicator size="small" color={color.muted} />
+            <Text style={s.small}>Thinking</Text>
+          </View>
         ) : null}
         {state.status === 'error' && !busy ? <ErrorText>{state.error ?? 'Something went wrong. Try again.'}</ErrorText> : null}
       </ScrollView>
       <View style={a.composer}>
-        <TextInput
-          testID="agent-input"
-          accessibilityLabel="Message to the agent"
-          style={[s.input, a.input, locked && { backgroundColor: color.bg }]}
-          placeholder={waiting ? 'Approve or decline first' : 'Ask about your jobs'}
-          placeholderTextColor={color.muted}
-          value={input}
-          onChangeText={setInput}
-          editable={!locked}
-          multiline
-          submitBehavior="submit"
-          returnKeyType="send"
-          onSubmitEditing={() => send(input)}
-        />
-        <Button label="Send" kind="primary" testID="agent-send" disabled={locked || !input.trim()} onPress={() => send(input)} />
+        <View style={[a.box, locked && { backgroundColor: color.bg }]}>
+          <TextInput
+            testID="agent-input"
+            accessibilityLabel="Message to the agent"
+            style={[s.body, a.input]}
+            placeholder={waiting ? 'Approve or decline first' : service ? 'Ask anything' : 'Ask about your jobs'}
+            placeholderTextColor={color.muted}
+            value={input}
+            onChangeText={setInput}
+            editable={!locked}
+            multiline
+            {...(Platform.OS === 'web' ? { rows: 1 } : {})}
+            submitBehavior="submit"
+            returnKeyType="send"
+            onSubmitEditing={() => send(input)}
+          />
+          <Pressable
+            testID="agent-send"
+            accessibilityRole="button"
+            accessibilityLabel="Send"
+            accessibilityState={{ disabled: locked || !input.trim() }}
+            disabled={locked || !input.trim()}
+            onPress={() => send(input)}
+            style={({ pressed }) => [a.send, (locked || !input.trim()) && { backgroundColor: '#B9C6C1' }, pressed && s.pressed]}
+          >
+            <Ionicons name="arrow-up" size={22} color={color.surface} />
+          </Pressable>
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
 const a = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', gap: space.s, paddingHorizontal: space.l, borderBottomWidth: 1, borderBottomColor: color.line },
-  user: { alignSelf: 'flex-end', maxWidth: '88%', backgroundColor: color.surface, borderWidth: 1, borderColor: color.line, borderRadius: radius.m, paddingHorizontal: space.m, paddingVertical: space.s },
-  card: { padding: space.l, gap: space.m, borderColor: color.ink },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space.s, padding: space.m, backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.line },
-  input: { flex: 1, minWidth: 0, minHeight: TOUCH, maxHeight: 120 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: TOUCH, paddingLeft: space.l, paddingRight: space.xs },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  user: { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: color.ink, color: color.onDark, borderRadius: radius.l, borderBottomRightRadius: 6, paddingHorizontal: space.l, paddingVertical: 10, overflow: 'hidden' },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  source: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m },
+  starter: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 58, paddingHorizontal: space.l, paddingVertical: space.m },
+  card: { padding: space.l, gap: space.m, borderRadius: radius.l, borderWidth: 2, borderColor: color.due, backgroundColor: color.surface },
+  composer: { paddingHorizontal: space.m, paddingTop: space.s, paddingBottom: space.m },
+  box: { flexDirection: 'row', alignItems: 'flex-end', backgroundColor: color.surface, borderRadius: 28, borderWidth: 1.5, borderColor: color.line, paddingLeft: space.l, paddingRight: 5, paddingVertical: 4 },
+  input: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 132, paddingVertical: 10, paddingRight: space.s },
+  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: color.ink },
 });

@@ -4,13 +4,13 @@ HuntMate is a mobile app for job seekers. It shows which applications have gone 
 
 It came from a real problem: handling many applications at once and losing track of who still owes a reply.
 
-<p><img src="docs/images/today.png" width="260" alt="Today screen: three follow-ups due, each with its number of quiet days"> <img src="docs/images/approval.png" width="260" alt="Agent screen: a drafted message waiting for Approve or Decline"></p>
+<p><img src="docs/images/welcome.png" width="240" alt="Welcome page: bars that grow as companies stay quiet, above the line Know who has gone quiet"> <img src="docs/images/today.png" width="240" alt="Today screen: three follow-ups due and a bar for each company, taller when it has been quiet longer"> <img src="docs/images/approval.png" width="240" alt="Agent screen: a drafted message waiting for Approve or Decline"></p>
 
 ## What it does
 
 - **Today:** who needs a follow-up, with the number of silent days. Interviews come before plain applications.
 - **Jobs:** every application with its stage, dates, notes and saved draft.
-- **Agent:** ask "Who hasn't replied in 7 days?" or "Draft a follow-up to Banyan Labs". Lookups run at once. Changes wait for your approval.
+- **Agent:** ask about your jobs or anything else. With a free Groq key it can also search the web and shows its sources. Lookups run at once. Changes wait for your approval.
 - **Match:** paste a job description to see which named skills you have and which are missing.
 - **App lock (phone app):** optional. Asks for your fingerprint or phone PIN on opening, and after 30 seconds away.
 
@@ -66,7 +66,7 @@ tests/        unit tests, misbehaving-model tests, and agent scenarios
 
 ## Privacy
 
-Data stays on the phone unless you add an AI key. Then the chat, your name, your skills and the job records the agent looks up go to the service the key belongs to: Groq or Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export. The app lock hides the screens. It does not encrypt the saved jobs, which rely on Android's own protection.
+Data stays on the phone unless you add an AI key. Then the chat, your name, your skills and the job records the agent looks up, and its web searches, go to the service the key belongs to: Groq or Anthropic. On a phone, the API key is kept in the device's secure store. The key is never part of an export. The app lock hides the screens. It does not encrypt the saved jobs, which rely on Android's own protection.
 
 ## Known limits
 

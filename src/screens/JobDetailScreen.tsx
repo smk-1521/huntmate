@@ -3,12 +3,13 @@ import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { errorText, plural, showDate } from '../components/format';
-import { Button, Chip, ConfirmButton, ErrorText, ScrollScreen, Section, s } from '../components/ui';
+import { Avatar } from '../components/JobRow';
+import { Button, Chip, ConfirmButton, ErrorText, ScrollScreen, Section, s, StageBadge } from '../components/ui';
 import { followUpStatus, isOpen, silentDays } from '../domain/followups';
 import { changeStage, logFollowUp, removeApplication } from '../domain/operations';
 import { STAGE_LABEL, STAGES } from '../domain/types';
 import { useStore } from '../store';
-import { color, radius, space } from '../theme';
+import { color, font, radius, space } from '../theme';
 import type { RootParams } from './nav';
 
 export function JobDetailScreen({ route, navigation }: NativeStackScreenProps<RootParams, 'JobDetail'>) {
@@ -65,19 +66,25 @@ export function JobDetailScreen({ route, navigation }: NativeStackScreenProps<Ro
 
   return (
     <ScrollScreen>
-      <Text style={s.h1} accessibilityRole="header">
-        {app.company}
-      </Text>
-      <Text style={[s.body, { fontSize: 18, lineHeight: 25 }]}>{app.role}</Text>
+      <View style={{ flexDirection: 'row', gap: space.l, alignItems: 'center' }}>
+        <Avatar app={app} size={64} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[s.h1, { fontSize: 26, lineHeight: 31 }]} accessibilityRole="header">
+            {app.company}
+          </Text>
+          <Text style={s.body}>{app.role}</Text>
+          <StageBadge stage={app.stage} />
+        </View>
+      </View>
 
-      <View style={[d.status, status.kind === 'due' && { backgroundColor: color.due, borderColor: color.due }]}>
+      <View style={[d.status, status.kind === 'due' && { backgroundColor: color.due }]}>
         {days !== null ? (
           <View>
             <Text style={d.number}>{days}</Text>
             <Text style={d.unit}>{days === 1 ? 'day quiet' : 'days quiet'}</Text>
           </View>
         ) : null}
-        <Text style={[s.strong, { flex: 1 }]}>{headline}</Text>
+        <Text style={[s.strong, { flex: 1, fontSize: 18, lineHeight: 25 }]}>{headline}</Text>
       </View>
 
       {isOpen(app) ? (
@@ -104,7 +111,7 @@ export function JobDetailScreen({ route, navigation }: NativeStackScreenProps<Ro
 
       {app.draft ? (
         <Section title="Saved draft">
-          <View style={[s.surface, { padding: space.l, gap: space.m }]}>
+          <View style={s.card}>
             <Text style={s.strong} selectable>
               {app.draft.subject}
             </Text>
@@ -113,15 +120,16 @@ export function JobDetailScreen({ route, navigation }: NativeStackScreenProps<Ro
             </Text>
             <Text style={s.small}>Written {showDate(app.draft.createdOn)}</Text>
             <View style={s.wrap}>
-              <Button label={message === 'Copied' ? 'Copied' : 'Copy'} accessibilityLabel="Copy draft" onPress={() => attempt(copy)} />
-              <Button label="Share" accessibilityLabel="Share draft" onPress={() => attempt(share)} />
+              <Button icon="copy-outline" label={message === 'Copied' ? 'Copied' : 'Copy'} accessibilityLabel="Copy draft" onPress={() => attempt(copy)} />
+              <Button icon="share-outline" label="Share" accessibilityLabel="Share draft" onPress={() => attempt(share)} />
             </View>
           </View>
         </Section>
       ) : isOpen(app) ? (
         <Section title="Follow-up message">
           <Button
-            label="Ask the agent for a draft"
+            icon="sparkles-outline"
+            label="Write it with AI"
             onPress={() => navigation.popTo('Tabs', { screen: 'Agent', params: { prompt: `Draft a follow-up to ${app.company} – ${app.role}` } })}
           />
         </Section>
@@ -154,13 +162,15 @@ export function JobDetailScreen({ route, navigation }: NativeStackScreenProps<Ro
       </Section>
 
       <Section title="Notes">
-        <Text style={app.notes ? s.body : s.small} selectable>
-          {app.notes || 'No notes yet.'}
-        </Text>
+        <View style={s.card}>
+          <Text style={app.notes ? s.body : s.small} selectable>
+            {app.notes || 'No notes yet.'}
+          </Text>
+        </View>
       </Section>
 
       <View style={{ marginTop: space.xl, gap: space.m }}>
-        <Button label="Edit" accessibilityLabel="Edit job" onPress={() => navigation.navigate('JobForm', { id: app.id })} />
+        <Button icon="create-outline" label="Edit" accessibilityLabel="Edit job" onPress={() => navigation.navigate('JobForm', { id: app.id })} />
         <ConfirmButton
           label="Delete"
           question={`Delete ${app.company}? This cannot be undone.`}
@@ -176,8 +186,8 @@ export function JobDetailScreen({ route, navigation }: NativeStackScreenProps<Ro
 }
 
 const d = StyleSheet.create({
-  status: { flexDirection: 'row', alignItems: 'center', gap: space.l, marginTop: space.l, padding: space.l, borderRadius: radius.m, backgroundColor: color.surface, borderWidth: 1, borderColor: color.line },
-  number: { fontSize: 44, lineHeight: 50, fontWeight: '800', color: color.ink, fontVariant: ['tabular-nums'] },
-  unit: { fontSize: 13, lineHeight: 17, color: color.ink },
-  fact: { flexDirection: 'row', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m },
+  status: { flexDirection: 'row', alignItems: 'center', gap: space.xl, marginTop: space.xl, paddingHorizontal: space.xl, paddingVertical: space.l, borderRadius: radius.xl, backgroundColor: color.surface },
+  number: { fontFamily: font.display, fontSize: 56, lineHeight: 60, letterSpacing: -1, color: color.ink, fontVariant: ['tabular-nums'] },
+  unit: { fontFamily: font.medium, fontSize: 14, lineHeight: 18, color: color.ink },
+  fact: { flexDirection: 'row', gap: space.m, paddingHorizontal: space.l, paddingVertical: 14 },
 });

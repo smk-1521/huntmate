@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { Button, Chip, Field, ScrollScreen, Section, s } from '../components/ui';
 import { canonicalSkill, matchJob } from '../domain/skills';
 import { useStore } from '../store';
-import { space } from '../theme';
+import { color, font, space } from '../theme';
 
 export function MatchScreen() {
   const { profile, setProfile } = useStore();
@@ -27,7 +27,7 @@ export function MatchScreen() {
     <ScrollScreen>
       <Field
         label="Job description"
-        hint="This compares skill names only. It does not judge your experience."
+        hint="Compares the skills named here with yours. It does not judge your experience."
         testID="match-input"
         placeholder="Paste the job description here"
         value={text}
@@ -42,9 +42,12 @@ export function MatchScreen() {
           <Text style={[s.body, { marginTop: space.m }]}>No skill names found in this text. Paste the part that lists the requirements.</Text>
         ) : (
           <>
-            <View style={{ marginTop: space.m }} accessibilityLiveRegion="polite">
-              <Text style={[s.h1, { fontSize: 44, lineHeight: 50, fontVariant: ['tabular-nums'] }]}>{match.percent}%</Text>
-              <Text style={s.body}>
+            <View style={[s.card, { marginTop: space.m, backgroundColor: color.ink }]} accessibilityLiveRegion="polite">
+              <Text style={{ fontFamily: font.display, fontSize: 60, lineHeight: 64, letterSpacing: -1, color: color.onDark, fontVariant: ['tabular-nums'] }}>{match.percent}%</Text>
+              <View style={{ height: 8, borderRadius: 4, backgroundColor: color.darkLine, overflow: 'hidden' }}>
+                <View style={{ height: 8, borderRadius: 4, width: `${match.percent}%`, backgroundColor: color.due }} />
+              </View>
+              <Text style={[s.body, { color: color.onDark }]}>
                 You have {match.matched.length} of the {match.required.length} skills named.
               </Text>
             </View>

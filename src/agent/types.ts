@@ -10,11 +10,16 @@ export type Message =
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
 
+export type WebResult = { answer: string; sources: { title: string; url: string }[] };
+export type WebSearch = (query: string, today: string) => Promise<WebResult>;
+
 export type ProviderRequest = { messages: Message[]; tools: ToolSpec[]; today: string; profile: Profile; jobCount: number; signal?: AbortSignal };
 /** The only thing a model has to do: read the conversation, return words and/or tool calls. */
 export interface Provider {
   readonly name: string;
   next(req: ProviderRequest): Promise<{ text: string; toolCalls: ToolCall[] }>;
+  /** Only services that can look at the live web have this. */
+  searchWeb?: WebSearch;
 }
 
 /** A change the agent wants to make. Nothing happens until the user approves it. */

@@ -1,9 +1,13 @@
 import { z } from 'zod';
-import type { Message, Provider } from '../types';
+import { isWebUrl } from '../../domain/markdown';
+import type { Message, Provider, WebResult } from '../types';
 import { systemPrompt } from './anthropic';
 
 const URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const GROQ_MODEL = 'openai/gpt-oss-120b';
+/** A second model with its own free limit does the searching, so the main chat keeps its own. */
+export const GROQ_SEARCH_MODEL = 'openai/gpt-oss-20b';
+const MAX_SOURCES = 5;
 const TIMEOUT_MS = 60_000;
 /** The free plan allows few tokens a minute. Older questions keep their words but lose their long lookup results. */
 const FULL_QUESTIONS = 2;
@@ -18,6 +22,8 @@ const responseSchema = z.object({
         message: z.object({
           content: z.string().nullable().optional(),
           tool_calls: z.array(z.object({ id: z.string(), function: z.object({ name: z.string(), arguments: z.string() }) })).nullable().optional(),
+          /** Its exact shape is not documented, so it is only searched for links. */
+          executed_tools: z.unknown().optional(),
         }),
       }),
     )
@@ -65,44 +71,86 @@ function explain(status: number): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const hostOf = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#]/)[0];
+
+/** Collects links from the search details and from the answer itself. */
+export function findSources(details: unknown, answer: string): WebResult['sources'] {
+  const found = new Map<string, string>();
+  const walk = (node: unknown, depth: number) => {
+    if (depth > 8 || node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) return node.forEach((n) => walk(n, depth + 1));
+    const { url, title } = node as Record<string, unknown>;
+    if (typeof url === 'string' && isWebUrl(url) && !found.has(url)) found.set(url, typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : hostOf(url));
+    for (const v of Object.values(node)) walk(v, depth + 1);
+  };
+  walk(details, 0);
+  for (const [url] of answer.matchAll(/https?:\/\/[^\s)\]>"']+[^\s)\]>"'.,;:]/g)) if (!found.has(url)) found.set(url, hostOf(url));
+  return [...found].slice(0, MAX_SOURCES).map(([url, title]) => ({ title, url }));
+}
+
+/** The search model marks its sources like 【2†L6-L10】, which means nothing to a reader. */
+const stripMarks = (text: string) => text.replace(/\s*【[^】]*】/g, '');
+
 export function createGroqProvider(apiKey: string, fetchFn: typeof fetch = fetch, wait: (ms: number) => Promise<unknown> = sleep): Provider {
+  const post = async (body: string) => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+    try {
+      return await fetchFn(URL, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body });
+    } catch {
+      throw new Error(abort.signal.aborted ? 'The AI took too long to answer. Try again.' : 'Could not reach the AI service. Check your internet.');
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const complete = async (request: Record<string, unknown>) => {
+    const body = JSON.stringify(request);
+    let res = await post(body);
+    if (res.status === 429) {
+      const seconds = Number(res.headers.get('retry-after') ?? NaN);
+      if (seconds > 0 && seconds <= MAX_WAIT_S) {
+        await wait(seconds * 1000 + 250);
+        res = await post(body);
+      }
+    }
+    if (!res.ok) throw new Error(explain(res.status));
+    return responseSchema.parse(await res.json()).choices[0];
+  };
+
   return {
     name: 'Groq',
     async next(req) {
-      const body = JSON.stringify({
+      const { finish_reason, message } = await complete({
         model: GROQ_MODEL,
-        max_completion_tokens: 2000,
+        max_completion_tokens: 2500,
         reasoning_effort: 'medium',
         include_reasoning: false,
-        messages: [{ role: 'system', content: systemPrompt(req) }, ...toChatMessages(recentMessages(req.messages))],
+        messages: [{ role: 'system', content: systemPrompt(req, true) }, ...toChatMessages(recentMessages(req.messages))],
         tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
       });
-      const post = async () => {
-        const abort = new AbortController();
-        const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
-        try {
-          return await fetchFn(URL, { method: 'POST', signal: abort.signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` }, body });
-        } catch {
-          throw new Error(abort.signal.aborted ? 'The AI took too long to answer. Try again.' : 'Could not reach the AI service. Check your internet.');
-        } finally {
-          clearTimeout(timer);
-        }
-      };
-      let res = await post();
-      if (res.status === 429) {
-        const seconds = Number(res.headers.get('retry-after') ?? NaN);
-        if (seconds > 0 && seconds <= MAX_WAIT_S) {
-          await wait(seconds * 1000 + 250);
-          res = await post();
-        }
-      }
-      if (!res.ok) throw new Error(explain(res.status));
-      const { finish_reason, message } = responseSchema.parse(await res.json()).choices[0];
-      if (finish_reason === 'length') throw new Error('The answer was too long and got cut off. Ask for something shorter.');
+      const text = stripMarks(message.content ?? '').trim();
+      // A long answer that got cut off is still useful. A cut-off tool call is not.
+      if (finish_reason === 'length' && !text) throw new Error('The answer was too long and got cut off. Ask for something shorter.');
       return {
-        text: (message.content ?? '').replace(/\*\*/g, '').trim(),
-        toolCalls: (message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, input: parseArguments(c.function.arguments) })),
+        text: finish_reason === 'length' ? `${text}\n\n(This answer was cut off. Ask me to continue.)` : text,
+        toolCalls: finish_reason === 'length' ? [] : (message.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, input: parseArguments(c.function.arguments) })),
       };
+    },
+    async searchWeb(query, today) {
+      const { message } = await complete({
+        model: GROQ_SEARCH_MODEL,
+        max_completion_tokens: 2000,
+        reasoning_effort: 'low',
+        messages: [
+          { role: 'system', content: `Today is ${today}. Search the web and answer in under 150 words, using only what you find. Give dates and numbers where they matter. End with the full web addresses of the pages you used.` },
+          { role: 'user', content: query },
+        ],
+        tools: [{ type: 'browser_search' }],
+        tool_choice: 'required',
+      });
+      const answer = stripMarks(message.content ?? '').trim();
+      if (!answer) throw new Error('The web search found nothing useful');
+      return { answer, sources: findSources(message.executed_tools, answer) };
     },
   };
 }

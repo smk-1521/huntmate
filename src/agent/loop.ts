@@ -1,5 +1,5 @@
-import { TOOL_SPECS, findTool, type AnyTool } from './tools';
-import type { AgentState, AgentWorld, Decision, Message, Proposal, Provider, ToolCall, ToolResult } from './types';
+import { findTool, toolSpecs, type AnyTool } from './tools';
+import type { AgentState, AgentWorld, Decision, Message, Proposal, Provider, ToolCall, ToolResult, WebSearch } from './types';
 
 /** Stops a confused model from calling tools forever. */
 export const MAX_TURNS = 8;
@@ -23,13 +23,13 @@ function check(name: string, input: unknown): { tool: AnyTool; input: any } {
 }
 
 /** Splits one turn's calls: lookups run now, changes become proposals, mistakes become error results. */
-function handleCalls(calls: ToolCall[], world: AgentWorld) {
+async function handleCalls(calls: ToolCall[], world: AgentWorld, searchWeb?: WebSearch) {
   const results: ToolResult[] = [];
   const proposals: Proposal[] = [];
   for (const call of calls) {
     try {
       const { tool, input } = check(call.name, call.input);
-      if (tool.kind === 'read') results.push(ok(call, tool.run(input, world)));
+      if (tool.kind === 'read') results.push(ok(call, await tool.run(input, world, searchWeb)));
       else proposals.push({ callId: call.id, toolName: call.name, input, ...tool.describe(input, world) });
     } catch (e) {
       results.push(fail(call, message(e)));
@@ -43,14 +43,14 @@ async function run(messages: Message[], provider: Provider, world: AgentWorld): 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     let reply;
     try {
-      reply = await provider.next({ messages, tools: TOOL_SPECS, today: world.today(), profile: world.profile(), jobCount: world.getApplications().length });
+      reply = await provider.next({ messages, tools: toolSpecs(!!provider.searchWeb), today: world.today(), profile: world.profile(), jobCount: world.getApplications().length });
     } catch (e) {
       return { messages, status: 'error', pending: [], readyResults: [], error: message(e) };
     }
     messages = [...messages, { role: 'assistant', text: reply.text, toolCalls: reply.toolCalls }];
     if (reply.toolCalls.length === 0) return { ...initialState, messages };
 
-    const { results, proposals } = handleCalls(reply.toolCalls, world);
+    const { results, proposals } = await handleCalls(reply.toolCalls, world, provider.searchWeb);
     if (proposals.length > 0) return { messages, status: 'awaiting_approval', pending: proposals, readyResults: results };
     messages = [...messages, { role: 'tool', results }];
   }

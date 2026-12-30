@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { parseBackup, type AppData } from './backup';
 
 const DATA_KEY = 'huntmate.data.v1';
+const WELCOME_KEY = 'huntmate.welcomed';
 const API_KEY = 'huntmate.anthropic_key';
 
 export type LoadResult = { ok: true; data: AppData | null } | { ok: false; error: string };
@@ -34,4 +35,20 @@ export async function saveApiKey(key: string): Promise<void> {
   if (Platform.OS === 'web') webKey = key;
   else if (key) await SecureStore.setItemAsync(API_KEY, key);
   else await SecureStore.deleteItemAsync(API_KEY);
+}
+
+export async function loadWelcomed(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(WELCOME_KEY)) === 'yes';
+  } catch {
+    return false;
+  }
+}
+export async function saveWelcomed(done: boolean): Promise<void> {
+  try {
+    if (done) await AsyncStorage.setItem(WELCOME_KEY, 'yes');
+    else await AsyncStorage.removeItem(WELCOME_KEY);
+  } catch {
+    // The worst case is seeing the welcome page once more.
+  }
 }
