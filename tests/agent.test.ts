@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAX_TURNS, decide, initialState, send } from '../src/agent/loop';
+import { MAX_TURNS, canRetry, decide, initialState, retry, send } from '../src/agent/loop';
 import { createAnthropicProvider, toApiMessages } from '../src/agent/providers/anthropic';
 import { TOOLS, TOOL_SPECS } from '../src/agent/tools';
 import { changeStage } from '../src/domain/operations';
@@ -128,5 +128,46 @@ describe('Claude provider', () => {
     ]);
     expect(out.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
     expect(out[2].content.map((c) => c.type)).toEqual(['tool_result', 'text']);
+  });
+});
+
+describe('try again', () => {
+  const broken = { name: 'x', next: async () => { throw new Error('offline'); } };
+  it('replaces the last answer and keeps the earlier chat', async () => {
+    const world = makeWorld([app()]);
+    let s = await send(initialState, 'one', scripted({ text: 'first' }), world);
+    s = await send(s, 'two', scripted({ text: 'old' }), world);
+    s = await retry(s, scripted({ text: 'new' }), world);
+    expect(s.messages.map((m) => (m.role === 'tool' ? 'tool' : m.text))).toEqual(['one', 'first', 'two', 'new']);
+  });
+  it('works after an error, without asking twice', async () => {
+    const world = makeWorld([app()]);
+    const failed = await send(initialState, 'hi', broken, world);
+    expect(canRetry(failed)).toBe(true);
+    const s = await retry(failed, scripted({ text: 'hello' }), world);
+    expect(s).toMatchObject({ status: 'idle' });
+    expect(s.messages).toHaveLength(2);
+  });
+  it('keeps the old answer when the new try fails, even twice', async () => {
+    const world = makeWorld([app()]);
+    let s = await send(initialState, 'hi', scripted({ text: 'good answer' }), world);
+    s = await retry(await retry(s, broken, world), broken, world);
+    expect(s).toMatchObject({ status: 'error', error: 'offline' });
+    expect(JSON.stringify(s.messages)).toContain('good answer');
+  });
+  it('never repeats a change that was already made', async () => {
+    const world = makeWorld([app()]);
+    const log = { toolCalls: [{ id: 'c1', name: 'log_followup', input: { id: 'a1' } }] };
+    const waiting = await send(initialState, 'log it', scripted(log), world);
+    expect(canRetry(waiting)).toBe(false);
+    const done = await decide(waiting, { c1: 'approve' }, scripted({ text: 'Logged' }), world);
+    expect(canRetry(done)).toBe(false);
+    // The change worked but the answer after it was lost: carry on from the result.
+    const fresh = makeWorld([app()]);
+    const cut = await decide(await send(initialState, 'log it', scripted(log), fresh), { c1: 'approve' }, broken, fresh);
+    const s = await retry(cut, scripted({ text: 'Logged' }), fresh);
+    expect(fresh.getApplications()[0].followUpsSent).toBe(1);
+    expect(s.messages.filter((m) => m.role === 'tool')).toHaveLength(1);
+    expect(s.messages.at(-1)).toMatchObject({ text: 'Logged' });
   });
 });

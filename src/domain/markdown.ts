@@ -2,7 +2,8 @@ export type Inline = { text: string; bold?: boolean; code?: boolean; url?: strin
 export type Block =
   | { kind: 'text' | 'heading'; inline: Inline[] }
   | { kind: 'item'; marker: string; inline: Inline[] }
-  | { kind: 'code'; text: string };
+  | { kind: 'code'; text: string }
+  | { kind: 'table'; head: Inline[][]; rows: Inline[][][] };
 
 export const isWebUrl = (url: string) => /^https?:\/\/[^\s]+$/i.test(url);
 
@@ -24,12 +25,22 @@ export function parseInline(text: string): Inline[] {
   return out;
 }
 
+const RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const cells = (line: string): Inline[][] =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split(/(?<!\\)\|/)
+    .map((c) => parseInline(c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, '\n').trim()));
+
 /** The small part of Markdown that chat answers use. */
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
+  const lines = source.replace(/\r/g, '').split('\n');
   let code: string[] | null = null;
   let joined = false;
-  for (const line of source.replace(/\r/g, '').split('\n')) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (line.trim().startsWith('```')) {
       if (code) blocks.push({ kind: 'code', text: code.join('\n') });
       code = code ? null : [];
@@ -38,6 +49,19 @@ export function parseMarkdown(source: string): Block[] {
     }
     if (code) {
       code.push(line);
+      continue;
+    }
+    if (line.includes('|') && lines[i + 1]?.includes('|') && RULE.test(lines[i + 1])) {
+      const head = cells(line);
+      const rows: Inline[][][] = [];
+      i++;
+      // Models sometimes write too few or too many cells, so every row is made as wide as the first.
+      while (lines[i + 1]?.trim() && lines[i + 1].includes('|')) {
+        const row = cells(lines[++i]);
+        rows.push(head.map((_, c) => row[c] ?? []));
+      }
+      blocks.push({ kind: 'table', head, rows });
+      joined = false;
       continue;
     }
     const heading = line.match(/^#{1,6}\s+(.*)/);
@@ -56,4 +80,21 @@ export function parseMarkdown(source: string): Block[] {
   }
   if (code) blocks.push({ kind: 'code', text: code.join('\n') });
   return blocks;
+}
+
+export const inlineText = (parts: Inline[]) => parts.map((p) => p.text).join('');
+
+/** What "Copy" gives: the words without Markdown signs, ready to paste into a message. Table cells become tabs, so sheets can read them. */
+export function toPlainText(source: string): string {
+  const words = (parts: Inline[]) => parts.map((p) => (p.url && p.url !== p.text ? `${p.text} (${p.url})` : p.text)).join('');
+  const row = (r: Inline[][]) => r.map((c) => words(c).replace(/\n/g, ' ')).join('\t');
+  let out = '';
+  let before = '';
+  for (const b of parseMarkdown(source)) {
+    const text = b.kind === 'code' ? b.text : b.kind === 'table' ? [b.head, ...b.rows].map(row).join('\n') : b.kind === 'item' ? `${b.marker} ${words(b.inline)}` : words(b.inline);
+    if (out) out += b.kind === 'item' && before === 'item' ? '\n' : '\n\n';
+    out += text;
+    before = b.kind;
+  }
+  return out;
 }

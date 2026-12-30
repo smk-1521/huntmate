@@ -5,13 +5,14 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { lastQuestion } from '../agent/loop';
 import type { Decision, Message, ToolResult } from '../agent/types';
 import { useAgent } from '../agent/useAgent';
 import { Logo } from '../components/Bars';
 import { Markdown } from '../components/Markdown';
 import { Button, ErrorText, IconButton, s, StorageBanner, type IconName } from '../components/ui';
 import { dueFollowUps } from '../domain/followups';
-import { isWebUrl } from '../domain/markdown';
+import { isWebUrl, toPlainText } from '../domain/markdown';
 import { useStore } from '../store';
 import { color, radius, space, TOUCH } from '../theme';
 import type { TabParams } from './nav';
@@ -59,8 +60,26 @@ function sourcesBefore(messages: Message[], index: number): Source[] {
   return found;
 }
 
-function Answer({ text, sources }: { text: string; sources: Source[] }) {
+function SmallAction({ icon, text, label, onPress, testID }: { icon: IconName; text: string; label: string; onPress: () => void; testID?: string }) {
+  return (
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [a.action, pressed && { opacity: 0.6 }]}>
+      <Ionicons name={icon} size={16} color={color.muted} />
+      <Text style={s.small}>{text}</Text>
+    </Pressable>
+  );
+}
+
+function CopyAction({ text, label, testID }: { text: string; label: string; testID?: string }) {
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return <SmallAction testID={testID} icon={copied ? 'checkmark' : 'copy-outline'} text={copied ? 'Copied' : 'Copy'} label={label} onPress={() => void Clipboard.setStringAsync(text).then(() => setCopied(true), () => undefined)} />;
+}
+
+function Answer({ text, sources, onRetry }: { text: string; sources: Source[]; onRetry?: () => void }) {
   return (
     <View style={{ gap: space.m }}>
       <Markdown text={text} />
@@ -77,23 +96,25 @@ function Answer({ text, sources }: { text: string; sources: Source[] }) {
           ))}
         </View>
       ) : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Copy answer"
-        hitSlop={10}
-        onPress={() => void Clipboard.setStringAsync(text).then(() => setCopied(true), () => undefined)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' }}
-      >
-        <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={15} color={color.muted} />
-        <Text style={s.small}>{copied ? 'Copied' : 'Copy'}</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', gap: space.l }}>
+        <CopyAction text={toPlainText(text)} label="Copy answer" testID="copy-answer" />
+        {onRetry ? <SmallAction icon="refresh" text="Try again" label="Answer this question again" onPress={onRetry} testID="retry" /> : null}
+      </View>
     </View>
   );
 }
 
-function Bubble({ message, sources }: { message: Message; sources: Source[] }) {
-  if (message.role === 'user') return <Text style={[s.body, a.user]}>{message.text}</Text>;
-  if (message.role === 'assistant') return message.text ? <Answer text={message.text} sources={sources} /> : null;
+function Bubble({ message, sources, onRetry }: { message: Message; sources: Source[]; onRetry?: () => void }) {
+  if (message.role === 'user')
+    return (
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text style={[s.body, a.user]} selectable>
+          {message.text}
+        </Text>
+        <CopyAction text={message.text} label="Copy your message" testID="copy-question" />
+      </View>
+    );
+  if (message.role === 'assistant') return message.text ? <Answer text={message.text} sources={sources} onRetry={onRetry} /> : null;
   return (
     <View style={{ gap: space.xs }}>
       {message.results.map((r) => (
@@ -110,9 +131,10 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
   const nav = useNavigation();
   const insets = useSafeAreaInsets();
   const { applications, today } = useStore();
-  const { state, busy, service, ask, resolve, reset } = useAgent();
+  const { state, busy, service, ask, resolve, reset, canRetry, retry } = useAgent();
   const [input, setInput] = useState('');
   const [sending, setSending] = useState('');
+  const [retrying, setRetrying] = useState(false);
   const [choices, setChoices] = useState<Record<string, Decision>>({});
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
@@ -135,6 +157,14 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
     await ask(text);
     setSending('');
   };
+
+  const tryAgain = async () => {
+    setRetrying(true);
+    await retry();
+    setRetrying(false);
+  };
+  // While a new answer is on its way, the old one is hidden but not lost.
+  const shown = retrying ? state.messages.slice(0, lastQuestion(state.messages) + 1) : state.messages;
 
   const choose = (callId: string, decision: Decision) => {
     if (busy) return;
@@ -215,8 +245,13 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
             </View>
           </View>
         ) : null}
-        {state.messages.map((m, i) => (
-          <Bubble key={i} message={m} sources={m.role === 'assistant' ? sourcesBefore(state.messages, i) : []} />
+        {shown.map((m, i) => (
+          <Bubble
+            key={i}
+            message={m}
+            sources={m.role === 'assistant' ? sourcesBefore(state.messages, i) : []}
+            onRetry={canRetry && state.status === 'idle' && i === shown.length - 1 ? tryAgain : undefined}
+          />
         ))}
         {busy && sending ? <Text style={[s.body, a.user]}>{sending}</Text> : null}
         {waiting
@@ -257,7 +292,12 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
             <Text style={s.small}>Thinking</Text>
           </View>
         ) : null}
-        {state.status === 'error' && !busy ? <ErrorText>{state.error ?? 'Something went wrong. Try again.'}</ErrorText> : null}
+        {state.status === 'error' && !busy ? (
+          <View style={{ gap: space.m, alignItems: 'flex-start' }}>
+            <ErrorText>{state.error ?? 'Something went wrong.'}</ErrorText>
+            {canRetry ? <Button label="Try again" icon="refresh" testID="retry" onPress={tryAgain} /> : null}
+          </View>
+        ) : null}
       </ScrollView>
       <View style={a.composer}>
         <View style={[a.box, locked && { backgroundColor: color.bg }]}>
@@ -297,6 +337,7 @@ const a = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: TOUCH, paddingLeft: space.l, paddingRight: space.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },
   user: { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: color.ink, color: color.onDark, borderRadius: radius.l, borderBottomRightRadius: 6, paddingHorizontal: space.l, paddingVertical: 10, overflow: 'hidden' },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 36, paddingHorizontal: 2 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   source: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m },
   starter: { flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 58, paddingHorizontal: space.l, paddingVertical: space.m },

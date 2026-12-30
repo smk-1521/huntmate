@@ -23,7 +23,7 @@ export function systemPrompt(req: Pick<ProviderRequest, 'today' | 'profile' | 'j
     'If they sound tired, sad or fed up, respond to that first in a sentence or two of your own, without a list. Then offer one small step, or ask what has been hardest.',
     'If they mention harming themselves, tell them kindly to talk to someone they trust now and to call a crisis line (Tele-MANAS 14416 in India) or emergency services.',
     'For health, legal or money decisions, give clear general information and say when a professional is needed. Refuse to help anyone cause harm.',
-    'You may use **bold**, short lists and fenced code. No tables and no headings.',
+    'You may use **bold**, short lists and fenced code. No headings. Use a table only to compare things, with at most 3 columns, because phone screens are narrow.',
     ...(web
       ? [
           'THE WEB',

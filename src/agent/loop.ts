@@ -63,6 +63,28 @@ export async function send(state: AgentState, text: string, provider: Provider, 
   return run([...state.messages, { role: 'user', text: text.trim() }], provider, world);
 }
 
+/** Where the newest question starts, or -1. */
+export const lastQuestion = (messages: Message[]) => messages.findLastIndex((m) => m.role === 'user');
+
+const changedSomething = (messages: Message[]) =>
+  messages.slice(lastQuestion(messages) + 1).some((m) => m.role === 'tool' && m.results.some((r) => !r.isError && findTool(r.name)?.kind === 'write'));
+
+/** A finished answer that already changed the list is not repeated, or the same change could be made twice. */
+export const canRetry = (state: AgentState) =>
+  lastQuestion(state.messages) >= 0 && (state.status === 'error' || (state.status === 'idle' && !changedSomething(state.messages)));
+
+/** Answers the newest question again. */
+export async function retry(state: AgentState, provider: Provider, world: AgentWorld): Promise<AgentState> {
+  if (!canRetry(state)) return state;
+  const last = state.messages.at(-1);
+  const answered = last?.role === 'assistant' && last.toolCalls.length === 0;
+  // After a change was made, carry on from its result instead of starting over.
+  if (changedSomething(state.messages)) return answered ? { ...initialState, messages: state.messages } : run(state.messages, provider, world);
+  const next = await run(state.messages.slice(0, lastQuestion(state.messages) + 1), provider, world);
+  // No connection must not cost the person the answer they already had.
+  return next.status === 'error' && answered ? { ...next, messages: state.messages } : next;
+}
+
 /** Describes a proposal again and refuses it if the card the user read is no longer true. */
 function recheck(p: Proposal, world: AgentWorld) {
   const { tool, input } = check(p.toolName, p.input);

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { keyKind, pickProvider } from './providers/pick';
-import { decide, initialState, send } from './loop';
+import { canRetry, decide, initialState, retry, send } from './loop';
 import type { AgentState, Decision } from './types';
 
 /** Connects the plain-TypeScript agent loop to React. */
@@ -27,6 +27,8 @@ export function useAgent() {
     busy,
     service: keyKind(apiKey),
     ask: (text: string) => run(() => send(state, text, provider, world)),
+    canRetry: !busy && canRetry(state),
+    retry: () => run(() => retry(state, provider, world)),
     /** One decision per proposal, keyed by callId. A missing one counts as declined. */
     resolve: (decisions: Record<string, Decision>) => run(() => decide(state, decisions, provider, world)),
     reset: () => {
