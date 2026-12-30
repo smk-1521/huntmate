@@ -4,7 +4,7 @@ import { initialState, send } from '../src/agent/loop';
 import { answerRoom, createGroqProvider, recentMessages } from '../src/agent/providers/groq';
 import { FILE_TOOL } from '../src/agent/tools';
 import type { Message } from '../src/agent/types';
-import { checkFiles, cleanPath, removeFakeFile, toDownload } from '../src/domain/files';
+import { checkFiles, cleanPath, removeFakeFile, tidyHtml, toDownload } from '../src/domain/files';
 import { makeWorld, scripted } from './helpers';
 
 const page = { path: 'react-guide.html', content: '<!doctype html><h1>React 80/20 ₹</h1>' };
@@ -20,6 +20,16 @@ describe('files the AI makes', () => {
     const back = unzipSync(d.data as Uint8Array);
     expect(Object.keys(back)).toEqual(['src/App.jsx', 'react-guide.html']);
     expect(strFromU8(back['react-guide.html'])).toBe(page.content);
+  });
+  it('shows tags in code samples and sizes the page for phones', () => {
+    const page = '<html><head></head><body><p>Hi</p><pre class="code"><code>return <p>{w}px</p>;\n&lt;div&gt; a < b <App.Row/></code></pre><script>x = "<pre><p>"</script></body></html>';
+    const out = tidyHtml(page);
+    expect(out).toContain('<code>return &lt;p>{w}px&lt;/p>;\n&lt;div&gt; a < b &lt;App.Row/></code></pre>');
+    expect(out).toContain('<body><p>Hi</p>');
+    expect(out).toContain('<script>x = "<pre><p>"</script>');
+    expect(out.match(/viewport/g)).toHaveLength(1);
+    expect(tidyHtml(out)).toBe(out);
+    expect(toDownload('x', [{ path: 'a.html', content: page }]).data).toBe(out);
   });
   it('paths cannot leave the folder, and programs are refused', () => {
     expect(cleanPath('../../C:\\Windows\\a.txt')).toBe('C/Windows/a.txt');

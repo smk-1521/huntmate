@@ -35,13 +35,34 @@ export function checkFiles(files: NewFile[]): NewFile[] {
   });
 }
 
+const CODE_MARKUP = /^(?:code|span|mark|br)$/i;
+const PHONE = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+const FIT = '<style>svg,img{max-width:100%}pre{overflow-x:auto}table{display:block;max-width:100%;overflow-x:auto}</style>';
+
+/** The AI often forgets two things in a page: sizing for phones, and that a tag inside a code sample must be shown, not obeyed. */
+export function tidyHtml(html: string): string {
+  const shown = html
+    .split(/(<script\b[\s\S]*?<\/script>)/i)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(/(<pre\b[^>]*>)([\s\S]*?)(<\/pre>)/gi, (_, open: string, code: string, close: string) =>
+            open + code.replace(/<(?=(\/?)([a-z][\w.]*))/gi, (lt, _slash: string, name: string) => (CODE_MARKUP.test(name) ? lt : '&lt;')) + close),
+    )
+    .join('');
+  if (/<meta[^>]+name=["']?viewport/i.test(shown) || !/<head\b[^>]*>/i.test(shown)) return shown;
+  return shown.replace(/<head\b[^>]*>/i, (head) => `${head}\n${PHONE}\n${FIT}`);
+}
+
+const finished = (f: NewFile) => (extension(f.path) === 'html' ? tidyHtml(f.content) : f.content);
+
 export type Download = { name: string; type: string; data: string | Uint8Array };
 
 /** One file stays as it is. Several become one ZIP that keeps their folders. */
 export function toDownload(title: string, files: NewFile[]): Download {
-  if (files.length === 1) return { name: files[0].path.split('/').pop()!, type: TYPES[extension(files[0].path)], data: files[0].content };
+  if (files.length === 1) return { name: files[0].path.split('/').pop()!, type: TYPES[extension(files[0].path)], data: finished(files[0]) };
   const base = cleanPath(title.replace(/\//g, ' ')).replace(/\.zip$/i, '').replace(/\s+/g, '-').toLowerCase().slice(0, 60) || 'files';
-  return { name: `${base}.zip`, type: 'application/zip', data: zipSync(Object.fromEntries(files.map((f) => [f.path, strToU8(f.content)]))) };
+  return { name: `${base}.zip`, type: 'application/zip', data: zipSync(Object.fromEntries(files.map((f) => [f.path, strToU8(finished(f))]))) };
 }
 
 /** A file written out as text in a chat. It can never open, so it must not reach the reader. */
