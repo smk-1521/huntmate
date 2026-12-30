@@ -10,7 +10,7 @@ export type Message =
 
 export type ToolSpec = { name: string; description: string; inputSchema: Record<string, unknown> };
 
-export type ProviderRequest = { messages: Message[]; tools: ToolSpec[]; today: string; profile: Profile; signal?: AbortSignal };
+export type ProviderRequest = { messages: Message[]; tools: ToolSpec[]; today: string; profile: Profile; jobCount: number; signal?: AbortSignal };
 /** The only thing a model has to do: read the conversation, return words and/or tool calls. */
 export interface Provider {
   readonly name: string;

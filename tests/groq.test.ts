@@ -67,10 +67,24 @@ describe('Groq provider', () => {
     expect(await send(initialState, 'x', provider, makeWorld())).toMatchObject({ status: 'error', error: expect.stringMatching(text) });
   });
 
-  it('sends only the last two questions and starts at a question', () => {
-    const chat: Message[] = ['1', '2', '3'].flatMap<Message>((text) => [{ role: 'user', text }, { role: 'assistant', text: 'a', toolCalls: [] }]);
-    expect(recentMessages(chat)[0]).toEqual({ role: 'user', text: '2' });
-    expect(recentMessages(chat.slice(0, 1))).toHaveLength(1);
+  it('remembers older words but drops their lookup results', () => {
+    const turn = (text: string): Message[] => [
+      { role: 'user', text },
+      { role: 'assistant', text: '', toolCalls: [{ id: `c${text}`, name: 'get_stats', input: {} }] },
+      { role: 'tool', results: [{ callId: `c${text}`, name: 'get_stats', output: '{}', isError: false }] },
+      { role: 'assistant', text: `answer ${text}`, toolCalls: [] },
+    ];
+    const kept = recentMessages(['1', '2', '3'].flatMap(turn));
+    expect(kept.slice(0, 2)).toEqual([{ role: 'user', text: '1' }, { role: 'assistant', text: 'answer 1', toolCalls: [] }]);
+    expect(kept.slice(2)).toEqual(['2', '3'].flatMap(turn));
+    expect(recentMessages(turn('1').slice(0, 1))).toHaveLength(1);
+    expect(recentMessages(Array.from({ length: 20 }, (_, i) => turn(String(i))).flat())[0]).toEqual({ role: 'user', text: '12' });
+  });
+
+  it('tells the model how many jobs there are', async () => {
+    const { sent, provider } = setup([words('hi')]);
+    await send(initialState, 'x', provider, makeWorld([]));
+    expect(sent[0].body.messages[0].content).toContain('Jobs in their list: 0');
   });
 });
 

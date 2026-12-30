@@ -137,6 +137,7 @@ export function AgentScreen({ route, navigation }: BottomTabScreenProps<TabParam
               Ask about your job search
             </Text>
             <Text style={s.body}>The agent can look things up and suggest changes. Nothing changes until you approve it.</Text>
+            {applications.length === 0 ? <Text style={s.strong}>Your job list is empty here, so answers will be general. Add a job, or import a backup in Settings.</Text> : null}
             {starters.map((q) => (
               <Button key={q} label={q} onPress={() => send(q)} />
             ))}

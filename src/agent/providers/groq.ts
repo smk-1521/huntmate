@@ -5,8 +5,9 @@ import { systemPrompt } from './anthropic';
 const URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const GROQ_MODEL = 'openai/gpt-oss-120b';
 const TIMEOUT_MS = 60_000;
-/** The free plan allows few tokens a minute, so older questions are left out of each request. */
-const KEEP_QUESTIONS = 2;
+/** The free plan allows few tokens a minute. Older questions keep their words but lose their long lookup results. */
+const FULL_QUESTIONS = 2;
+const REMEMBERED_QUESTIONS = 8;
 const MAX_WAIT_S = 20;
 
 const responseSchema = z.object({
@@ -25,7 +26,10 @@ const responseSchema = z.object({
 
 export function recentMessages(messages: Message[]): Message[] {
   const starts = messages.flatMap((m, i) => (m.role === 'user' ? [i] : []));
-  return messages.slice(starts[Math.max(0, starts.length - KEEP_QUESTIONS)] ?? 0);
+  const from = (keep: number) => starts[Math.max(0, starts.length - keep)] ?? 0;
+  const full = from(FULL_QUESTIONS);
+  const older = messages.slice(from(REMEMBERED_QUESTIONS), full).filter((m) => m.role === 'user' || (m.role === 'assistant' && m.text && !m.toolCalls.length));
+  return [...older, ...messages.slice(full)];
 }
 
 /** Our message list in the OpenAI shape that Groq uses. */
@@ -67,8 +71,8 @@ export function createGroqProvider(apiKey: string, fetchFn: typeof fetch = fetch
     async next(req) {
       const body = JSON.stringify({
         model: GROQ_MODEL,
-        max_completion_tokens: 1500,
-        reasoning_effort: 'low',
+        max_completion_tokens: 2000,
+        reasoning_effort: 'medium',
         include_reasoning: false,
         messages: [{ role: 'system', content: systemPrompt(req) }, ...toChatMessages(recentMessages(req.messages))],
         tools: req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })),

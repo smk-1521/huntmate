@@ -103,7 +103,7 @@ describe('tools', () => {
 });
 
 describe('Claude provider', () => {
-  const req = { messages: [{ role: 'user', text: 'hi' }] as Message[], tools: TOOL_SPECS, today: '2026-12-27', profile: { name: 'Mani', skills: [] } };
+  const req = { messages: [{ role: 'user', text: 'hi' }] as Message[], tools: TOOL_SPECS, today: '2026-12-27', jobCount: 1, profile: { name: 'Mani', skills: [] } };
   const respond = (body: unknown, status = 200) => vi.fn(async (_url: unknown, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
 
   it('reads text and tool calls, and skips block types it does not know', async () => {

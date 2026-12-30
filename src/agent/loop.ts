@@ -43,7 +43,7 @@ async function run(messages: Message[], provider: Provider, world: AgentWorld): 
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     let reply;
     try {
-      reply = await provider.next({ messages, tools: TOOL_SPECS, today: world.today(), profile: world.profile() });
+      reply = await provider.next({ messages, tools: TOOL_SPECS, today: world.today(), profile: world.profile(), jobCount: world.getApplications().length });
     } catch (e) {
       return { messages, status: 'error', pending: [], readyResults: [], error: message(e) };
     }
